@@ -7,6 +7,11 @@ from loguru import logger
 from requests_cache import CachedSession
 
 
+# Seconds to connect and to wait for each answer. Without them a server that
+# accepts a request and never answers holds the single processing thread forever.
+TIMEOUT = (10, 120)
+
+
 class RequestType(Enum):
     GET = 'GET'
     POST = 'POST'
@@ -20,6 +25,8 @@ class Http:
         cache_session: Optional[CachedSession] = kwargs.get('cache_session')
         if 'cache_session' in kwargs:
             del kwargs['cache_session']
+
+        kwargs.setdefault('timeout', TIMEOUT)
 
         if kwargs.get('stream', False) or not isinstance(cache_session, CachedSession):
             return requests.request(method.value, url, **kwargs)
