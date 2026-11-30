@@ -21,7 +21,7 @@ from loguru import logger
 from watchdog.events import EVENT_TYPE_MODIFIED, EVENT_TYPE_MOVED, FileSystemEvent, PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from namer.command import Command, gather_target_files_from_dir, is_interesting_movie, make_command_relative_to, move_command_files
+from namer.command import Command, gather_target_files_from_dir, is_interesting_movie, is_pack, make_command_relative_to, move_command_files
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
@@ -94,6 +94,10 @@ def retry_failed(namer_config: NamerConfig):
 
     # move all files back to watch dir.
     for file in gather_target_files_from_dir(namer_config.failed_dir, namer_config):
+        if is_pack(file.target_directory, namer_config):
+            logger.warning('Not retried, directory holds several movies: {}', file.target_directory)
+            continue
+
         target = file.target_directory.name if file.parsed_dir_name and file.target_directory else file.target_movie_file.name
         shutil.move(namer_config.failed_dir / target, namer_config.watch_dir / target)
 
@@ -228,6 +232,10 @@ class MovieEventHandler(PatternMatchingEventHandler):
     @logger.catch
     def prepare_file_for_processing(self, path: Path):
         command = make_command_relative_to(input_dir=path, relative_to=self.__namer_config.watch_dir, config=self.__namer_config)
+        if command and is_pack(command.target_directory, self.__namer_config):
+            logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
+            return
+
         working_command = move_command_files(command, self.__namer_config.work_dir)
         if working_command is not None:
             self.__enqueue_work_fn(working_command)

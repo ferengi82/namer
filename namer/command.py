@@ -322,6 +322,18 @@ def is_interesting_movie(path: Optional[Path], config: NamerConfig) -> bool:
     return exists and size and suffix
 
 
+def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:
+    """
+    A directory is handled as one scene: only its largest movie is named, the others are deleted or end up
+    beside it. So one with more than one movie (target_extensions, at least min_file_size) must not be processed.
+    """
+    if not directory or not directory.is_dir():
+        return False
+
+    movies = (file for file in directory.rglob('*') if is_interesting_movie(file, config))
+    return next(movies, None) is not None and next(movies, None) is not None
+
+
 def gather_target_files_from_dir(dir_to_scan: Path, config: NamerConfig) -> Iterable[Command]:
     """
     Find files to process in a target directory.

@@ -17,7 +17,7 @@ from typing import List, Optional
 import orjson
 from loguru import logger
 
-from namer.command import Command, make_command, move_command_files, move_to_final_location, set_permissions, write_log_file
+from namer.command import Command, is_pack, make_command, move_command_files, move_to_final_location, set_permissions, write_log_file
 from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, SceneHash
 from namer.configuration import ImageDownloadType, NamerConfig
 from namer.configuration_utils import default_config, verify_configuration
@@ -141,6 +141,20 @@ def get_local_metadata_if_requested(video_file: Path) -> Optional[LookedUpFileIn
     return None
 
 
+def refuse_pack(command: Command) -> bool:
+    """
+    Keeps a directory with several movies together: it goes to the failed dir as a whole (or stays, if in place).
+    """
+    if not is_pack(command.target_directory, command.config):
+        return False
+
+    logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
+    if not command.inplace:
+        move_command_files(command, command.config.failed_dir)
+
+    return True
+
+
 def process_file(command: Command) -> Optional[Command]:
     """
     Bread and butter method.
@@ -159,6 +173,9 @@ def process_file(command: Command) -> Optional[Command]:
     The file is then update based on the metadata from the porndb if a mp4.
     """
     logger.info('Processing: {}', command.input_file)
+    if refuse_pack(command):
+        return None
+
     if command.target_movie_file is not None:
         phash: Optional[PerceptualHash] = None
         new_metadata: Optional[LookedUpFileInfo] = None
@@ -239,6 +256,10 @@ def process_file(command: Command) -> Optional[Command]:
                 log_file = command.config.failed_dir / (command.input_file.stem + '_namer.json.gz')
                 if log_file.is_file():
                     log_file.unlink()
+
+                # a movie may have been copied into the directory since the first check
+                if refuse_pack(command):
+                    return None
 
                 target = move_to_final_location(command, new_metadata)
                 tag_in_place(target.target_movie_file, command.config, new_metadata, ffprobe_results)
