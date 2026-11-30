@@ -10,7 +10,7 @@ from unittest.mock import patch
 from loguru import logger
 
 from namer import namer as namer_module
-from namer.command import make_command
+from namer.command import is_pack, make_command
 from namer.namer import process_file
 from namer.watchdog import create_watcher, retry_failed
 from test import utils
@@ -29,6 +29,15 @@ def add_second_movie(folder: Path) -> Path:
     second.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(next(folder.glob('*.mp4')), second)
     return second
+
+
+def sized_files(directory: Path, sizes: dict) -> Path:
+    for name, size in sizes.items():
+        file = directory / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with open(file, 'wb') as out:
+            out.truncate(size)
+    return directory
 
 
 class PackTest(unittest.TestCase):
@@ -101,6 +110,24 @@ class PackTest(unittest.TestCase):
             process_file(make_command(first.parent, config))
             self.assertEqual(len(list(config.dest_dir.rglob('*.mp4'))), 1)
             self.assertEqual(list(config.failed_dir.iterdir()), [])
+
+    def test_named_sample_does_not_make_a_pack(self):
+        for name in ('Sample/site.mp4', 'site.sample.mp4', 'sample-site.mkv'):
+            with self.subTest(name=name), environment(pack_config()) as (temp_dir, _tpdb, config):
+                self.assertFalse(is_pack(sized_files(temp_dir / 'dir', {'site.mp4': 2000, name: 60}), config))
+
+    def test_large_or_unnamed_second_movie_makes_a_pack(self):
+        for name, size in (('Sample/site.mp4', 1900), ('samples.girl.mp4', 60), ('other.mp4', 60)):
+            with self.subTest(name=name), environment(pack_config()) as (temp_dir, _tpdb, config):
+                self.assertTrue(is_pack(sized_files(temp_dir / 'dir', {'site.mp4': 2000, name: size}), config))
+
+    def test_pack_folder_called_sample_is_still_a_pack(self):
+        with environment(pack_config()) as (temp_dir, _tpdb, config):
+            self.assertTrue(is_pack(sized_files(temp_dir / 'sample pack', {'a.mp4': 2000, 'b.mp4': 60}), config))
+
+    def test_several_movies_beside_samples_make_a_pack(self):
+        with environment(pack_config()) as (temp_dir, _tpdb, config):
+            self.assertTrue(is_pack(sized_files(temp_dir / 'dir', {'a.mp4': 2000, 'b.mp4': 100, 'Sample/a.mp4': 60}), config))
 
 
 if __name__ == '__main__':

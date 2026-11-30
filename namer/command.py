@@ -5,6 +5,7 @@ Tools for working with files and directories in namer.
 import argparse
 import gzip
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from namer.configuration import NamerConfig
 from namer.configuration_utils import default_config
 from namer.ffmpeg import FFProbeResults
 from namer.fileinfo import FileInfo, parse_file_name
+
+SAMPLE = re.compile(r'(?<![a-z0-9])sample(?![a-z0-9])', re.IGNORECASE)
 
 
 # noinspection PyDataclass
@@ -326,12 +329,15 @@ def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:
     """
     A directory is handled as one scene: only its largest movie is named, the others are deleted or end up
     beside it. So one with more than one movie (target_extensions, at least min_file_size) must not be processed.
+    A sample does not count: named so (file or folder below the directory) and at most a quarter of the largest movie.
     """
     if not directory or not directory.is_dir():
         return False
 
-    movies = (file for file in directory.rglob('*') if is_interesting_movie(file, config))
-    return next(movies, None) is not None and next(movies, None) is not None
+    sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_interesting_movie(file, config)}
+    largest = max(sizes.values(), default=0)
+    movies = [file for file, size in sizes.items() if size * 4 > largest or not SAMPLE.search(str(file.relative_to(directory)))]
+    return len(movies) > 1
 
 
 def gather_target_files_from_dir(dir_to_scan: Path, config: NamerConfig) -> Iterable[Command]:
