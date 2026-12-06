@@ -157,10 +157,12 @@ def __update_results(results: List[ComparisonResult], name_parts: Optional[FileI
                 result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
                 results.append(result)
 
-        for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type):
-            if match_attempt.uuid not in [res.looked_up.uuid for res in results]:
-                result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
-                results.append(result)
+        # without a phash the first search was this one already
+        if phash:
+            for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type):
+                if match_attempt.uuid not in [res.looked_up.uuid for res in results]:
+                    result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
+                    results.append(result)
 
         results = sorted(results, key=__match_weight, reverse=True)
 
@@ -240,10 +242,10 @@ def __request_response_json_object(url: str, config: NamerConfig, method: Reques
             data = orjson.loads(http.content)
 
         message = 'Unknown error'
-        if data and 'message' in data:
+        if isinstance(data, dict) and 'message' in data:
             message = data['message']
 
-        logger.error(f'Server API error: "{message}"')
+        logger.error(f'Server API error: "{message}" (HTTP {http.status_code}, {method.value} {url})')
 
     return response
 
@@ -548,14 +550,15 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
 
     # Works around the porndb not returning all info on search queries by looking up the full data
     # with the uuid of the best match.
-    for comparison_result in comparison_results:
-        if comparison_result.is_match():
-            uuid = comparison_results[0].looked_up.uuid
-            if uuid:
-                file_infos: Optional[LookedUpFileInfo] = get_complete_metadataapi_net_fileinfo(file_name_parts, uuid, namer_config)
-                if file_infos:
-                    file_infos.original_query = comparison_results[0].looked_up.original_query
-                    comparison_results[0].looked_up = file_infos
+    # Only the first result is completed, so one request is enough: this loop asked for it once per matching result
+    # (with ten phash matches ten times the same scene, and none of them cached when ThePornDB refused them).
+    if any(comparison_result.is_match() for comparison_result in comparison_results):
+        uuid = comparison_results[0].looked_up.uuid
+        if uuid:
+            file_infos: Optional[LookedUpFileInfo] = get_complete_metadataapi_net_fileinfo(file_name_parts, uuid, namer_config)
+            if file_infos:
+                file_infos.original_query = comparison_results[0].looked_up.original_query
+                comparison_results[0].looked_up = file_infos
 
     return ComparisonResults(comparison_results, file_name_parts)
 

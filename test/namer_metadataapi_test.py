@@ -4,6 +4,7 @@ Test namer_metadataapi_test.py
 
 import io
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from loguru import logger
@@ -11,6 +12,7 @@ from loguru import logger
 from namer.comparison_results import SceneType
 from namer.fileinfo import parse_file_name
 from namer.command import make_command
+from namer.http import Http
 from namer.metadataapi import main, match
 from test import utils
 from test.utils import environment, sample_config
@@ -53,6 +55,34 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             self.assertEqual(info.performers[2].name, 'Bella Tina')
             self.assertEqual(info.performers[3].name, 'Megane Lopez')
             self.assertEqual(info.new_file_name('{network}', config), '')
+
+    def test_match_asks_each_address_once(self):
+        """
+        Without a phash every search went out twice, and a refused answer is not cached
+        """
+        with environment() as (_path, _parrot, config):
+            name = parse_file_name('DorcelClub - 2021-12-23 - Aya.Benetti.Megane.Lopez.And.Bella.Tina.mp4', sample_config())
+            with mock.patch('namer.metadataapi.Http.request', wraps=Http.request) as request:
+                match(name, config)
+            urls = [call.args[1] for call in request.call_args_list]
+            self.assertTrue(urls)
+            self.assertEqual(len(urls), len(set(urls)), urls)
+
+    def test_match_completes_the_best_result_once(self):
+        """
+        The best result was completed once for every matching result
+        """
+        def result(number):
+            return SimpleNamespace(is_match=lambda: True, phash_distance=None, site_match=False, date_match=False, name_match=0, name=f'scene {number}', looked_up=SimpleNamespace(uuid=f'scenes/{number}', original_query=None))
+
+        results = [result(1), result(2), result(3)]
+        with (
+            mock.patch('namer.metadataapi.__metadata_api_lookup', return_value=results),
+            mock.patch('namer.metadataapi.get_complete_metadataapi_net_fileinfo', return_value=SimpleNamespace(original_query=None)) as complete,
+        ):
+            match(parse_file_name('Site - 2021-12-23 - Title.mp4', sample_config()), sample_config())
+        complete.assert_called_once()
+        self.assertEqual(complete.call_args.args[1], 'scenes/1')
 
     def test_parse_response_metadataapi_net_dorcel_unicode_cruft(self):
         """
