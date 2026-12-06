@@ -60,16 +60,34 @@ def is_file_in_use(file: Optional[Path]):
         return __is_file_in_use_unix(file)
 
 
+# A file changed within so many seconds may still be written. Opening it (is_file_in_use) does not tell on
+# Linux: a file being copied opens fine, and it was moved away half written.
+QUIET_SECONDS = 10
+COPY_CHECK_SECONDS = 2
+
+
 def done_copying(file: Optional[Path]) -> bool:
     """
-    Determines if a file is being copied by checking its size in 2 second
-    increments and seeing if the size has stayed the same.
+    Waits while a file is still being written: until it is no longer in use and neither its size nor its time of
+    change moved within QUIET_SECONDS. A file left alone that long counts at once, so a startup over thousands of
+    files does not wait for each of them. False if the file is gone.
     """
     if not file or not file.exists():
         return False
 
     while is_file_in_use(file):
-        time.sleep(2)
+        time.sleep(COPY_CHECK_SECONDS)
+
+    try:
+        last = file.stat()
+        while time.time() - last.st_mtime < QUIET_SECONDS:
+            time.sleep(COPY_CHECK_SECONDS)
+            current = file.stat()
+            if (current.st_size, current.st_mtime) == (last.st_size, last.st_mtime) and time.time() - current.st_mtime >= QUIET_SECONDS:
+                break
+            last = current
+    except FileNotFoundError:
+        return False
 
     return True
 

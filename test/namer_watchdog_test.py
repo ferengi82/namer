@@ -3,7 +3,11 @@ Test namer_watchdog.py
 """
 
 import contextlib
+import os
+import tempfile
+import threading
 import time
+from unittest import mock
 from typing import Any
 import unittest
 from pathlib import Path
@@ -81,6 +85,32 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
         non_path = Path('should_not_exist')
         self.assertFalse(done_copying(non_path))
         self.assertFalse(done_copying(None))
+
+    def test_done_copying_waits_while_a_file_grows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / 'movie.mp4'
+            file.write_bytes(b'x')
+            # left alone long ago: no waiting
+            os.utime(file, (time.time() - 3600, time.time() - 3600))
+            start = time.monotonic()
+            self.assertTrue(done_copying(file))
+            self.assertLess(time.monotonic() - start, 1)
+
+            # still being written for 3 s: waits until it stayed quiet
+            file.write_bytes(b'x')
+
+            def grow():
+                for _ in range(3):
+                    time.sleep(1)
+                    with open(file, 'ab') as out:
+                        out.write(b'x')
+
+            writer = threading.Thread(target=grow)
+            with mock.patch('namer.watchdog.QUIET_SECONDS', 2), mock.patch('namer.watchdog.COPY_CHECK_SECONDS', 0.5):
+                writer.start()
+                self.assertTrue(done_copying(file))
+            writer.join()
+            self.assertEqual(file.stat().st_size, 4)
 
     def test_handler_collisions_success(self):
         """
