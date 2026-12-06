@@ -308,7 +308,7 @@ class MovieWatcher:
         self.__stopped = False
         self.__namer_config = namer_config
         self.__src_path = namer_config.watch_dir
-        self.__event_observer = PollingObserver()
+        self.__event_observer = PollingObserver(timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
         self.__webserver: Optional[NamerWebServer] = None
         self.__command_queue: Queue = Queue(maxsize=self.__namer_config.queue_limit)
         self.__worker_thread: Thread = Thread(target=self.__processing_thread, daemon=True)

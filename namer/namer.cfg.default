@@ -259,6 +259,10 @@ queue_limit = 0
 # Sleep time between queue size check
 queue_sleep_time = 5
 
+# Seconds between two scans of the watch dir for new files. Each scan reads every entry below the watch dir,
+# which takes most of a second with thousands of files there.
+watch_poll_seconds = 10
+
 # Configured like inplace_name above, but with paths, and is relative to
 # dest_dir, which is where completed files will be moved to.
 new_relative_path_name={full_site}/{full_site} - {date} - {name} [WEBDL-{resolution}].{ext}

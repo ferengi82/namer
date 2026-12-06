@@ -450,6 +450,12 @@ class NamerConfig:
     Sleep time between queue size check
     """
 
+    watch_poll_seconds: int = 10
+    """
+    Seconds between two scans of the watch dir. Each scan reads every entry below it (8,000 entries took 0.8 s on
+    mergerfs), so one scan a second kept a core busy.
+    """
+
     web: bool = True
     """
     Run webserver while running watchdog
@@ -642,6 +648,7 @@ class NamerConfig:
                 'extra_sleep_time': self.extra_sleep_time,
                 'queue_limit': self.queue_limit,
                 'queue_sleep_time': self.queue_sleep_time,
+                'watch_poll_seconds': self.watch_poll_seconds,
                 'web': self.web,
                 'port': self.port,
                 'host': self.host,
