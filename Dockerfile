@@ -35,9 +35,9 @@ ENV DISPLAY=:99
 ENV CI=true
 
 RUN pipx install poetry
-RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash
-RUN . /root/.bashrc && nvm install 24
-RUN . /root/.bashrc && npm i -g pnpm@latest-11
+RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
+RUN . /root/.bashrc && nvm install 26
+RUN . /root/.bashrc && npm i -g pnpm@latest-12
 
 RUN mkdir /work/
 COPY . /work
