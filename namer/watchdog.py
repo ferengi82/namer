@@ -452,8 +452,9 @@ class MovieWatcher:
             for file in self.__namer_config.watch_dir.rglob('**/*.*'):
                 file = file.resolve()
                 if not file.is_relative_to(self.__namer_config.watch_dir):
+                    # a link pointing out of the watch dir: skipped, the files after it are still taken up
                     logger.error('file should be in watch dir {}', file)
-                    return
+                    continue
 
                 relative_path = str(file.relative_to(self.__namer_config.watch_dir))
                 if not self.__namer_config.ignored_dir_regex.search(relative_path) and is_interesting_movie(file, self.__namer_config) and done_copying(file):
