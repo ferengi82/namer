@@ -8,7 +8,7 @@ import requests
 from requests_ratelimiter import LimiterSession
 
 from namer.configuration_utils import default_config
-from namer.http import REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE, TIMEOUT, CachedLimiterSession, Http, make_limiter
+from namer.http import REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE, TIMEOUT, CachedLimiterSession, Http, SharedLimiter, make_limiter
 
 
 class UnitTestAsTheDefaultExecution(unittest.TestCase):
@@ -97,3 +97,88 @@ class CacheSessionTest(unittest.TestCase):
             self.assertEqual(tuple(session.settings.allowable_codes), (200, 404))
             self.assertIs(session.limiter, Http.limiter)
             session.close()
+
+
+class SharedLimiterTest(unittest.TestCase):
+    def setUp(self):
+        self.kept = Http.limiter, Http.session
+
+    def tearDown(self):
+        Http.limiter, Http.session = self.kept
+
+    def test_namers_naming_one_file_count_together(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'tpdb.json'
+            # two namers, each with its own open file, as two processes would have
+            first, second = SharedLimiter(path, 2, 60, window=0.3), SharedLimiter(path, 2, 60, window=0.3)
+            start = time.monotonic()
+            for limiter in (first, second, first, second, first):
+                self.assertTrue(limiter.try_acquire('api.theporndb.net'))
+            # 2 at once, 2 after one window, the fifth after the second: for both together
+            self.assertGreaterEqual(time.monotonic() - start, 0.6)
+            self.assertLess(time.monotonic() - start, 2)
+            # other hosts count apart
+            start = time.monotonic()
+            self.assertTrue(first.try_acquire('thumb.theporndb.net'))
+            self.assertLess(time.monotonic() - start, 0.2)
+
+    def test_one_namer_alone_may_use_all_of_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            limiter = SharedLimiter(Path(folder) / 'tpdb.json', 12, 72)
+            start = time.monotonic()
+            for _ in range(12):
+                limiter.try_acquire('api.theporndb.net')
+            self.assertLess(time.monotonic() - start, 1)
+            self.assertFalse(limiter.try_acquire('api.theporndb.net', blocking=False))
+
+    def test_a_429_pauses_every_namer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'tpdb.json'
+            first, second = SharedLimiter(path, 10, 60), SharedLimiter(path, 10, 60)
+            first.blocked('api.theporndb.net', 0.5)
+            self.assertFalse(second.try_acquire('api.theporndb.net', blocking=False))
+            start = time.monotonic()
+            self.assertTrue(second.try_acquire('api.theporndb.net'))
+            self.assertGreaterEqual(time.monotonic() - start, 0.4)
+
+    def test_an_unusable_file_never_stops_namer(self):
+        limiter = SharedLimiter(Path('/nonexistent-dir/tpdb.json'), 2, 12)
+        self.assertTrue(limiter.try_acquire('api.theporndb.net'))
+        limiter.blocked('api.theporndb.net', 1)  # logged, nothing raised
+
+    def test_a_damaged_file_starts_over(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'tpdb.json'
+            path.write_text('{"hosts": [', encoding='UTF-8')
+            self.assertTrue(SharedLimiter(path, 2, 12).try_acquire('api.theporndb.net'))
+            self.assertIn('api.theporndb.net', path.read_text(encoding='UTF-8'))
+
+    def test_configure_with_a_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Http.configure(12, 72, Path(folder) / 'tpdb.json')
+            self.assertIsInstance(Http.limiter, SharedLimiter)
+            cached = Http.create_cache_session(str(Path(folder) / 'cache'), backend='sqlite')
+            self.assertIs(cached.limiter, Http.limiter)
+            self.assertEqual(tuple(cached.limit_statuses), ())
+            with mock.patch.object(requests.Session, 'send', return_value=mock.Mock(status_code=200)):
+                Http.session.get('https://api.theporndb.net/scenes')
+            self.assertIn('api.theporndb.net', (Path(folder) / 'tpdb.json').read_text(encoding='UTF-8'))
+            cached.close()
+
+    def test_config_reads_the_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(default_config().rate_limit_file)
+            cfg = Path(folder) / 'namer.cfg'
+            cfg.write_text('[namer]\nrate_limit_file = /storage/shared/tpdb.json\n', encoding='UTF-8')
+            self.assertEqual(default_config(cfg).rate_limit_file, Path('/storage/shared/tpdb.json'))
+
+    def test_a_429_through_http_pauses_the_others(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'tpdb.json'
+            Http.configure(12, 72, path)
+            refused = mock.Mock(status_code=429, headers={'Retry-After': '30'})
+            answers = [refused, mock.Mock(status_code=200)]
+            with mock.patch.object(Http.session, 'request', side_effect=answers), mock.patch('namer.http.time.sleep'):
+                self.assertEqual(Http.get('https://api.theporndb.net/scenes').status_code, 200)
+            other = SharedLimiter(path, 12, 72)
+            self.assertFalse(other.try_acquire('api.theporndb.net', blocking=False))

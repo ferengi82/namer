@@ -277,6 +277,12 @@ class NamerConfig:
     instance and client using the same token.
     """
 
+    rate_limit_file: Optional[Path] = None
+    """
+    A file every namer on the host names: requests_per_10_seconds and requests_per_minute then count for all of them
+    together, so one alone may use all of it. Empty: each namer counts alone.
+    """
+
     plex_hack: bool = False
     """
     Should plex movies have S##E## stripped out of movie names (to allow videos to be visible in plex)
@@ -601,6 +607,7 @@ class NamerConfig:
                 'requests_cache_expire_minutes': self.requests_cache_expire_minutes,
                 'requests_per_10_seconds': self.requests_per_10_seconds,
                 'requests_per_minute': self.requests_per_minute,
+                'rate_limit_file': str(self.rate_limit_file) if self.rate_limit_file else '',
                 'override_tpdb_address': self.override_tpdb_address,
                 'plex_hack': self.plex_hack,
                 'convert_container_to': self.convert_container_to,

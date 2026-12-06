@@ -153,6 +153,10 @@ requests_cache_expire_minutes = 10
 requests_per_10_seconds = 2
 requests_per_minute = 12
 
+# A file every namer on the host names (on a mount they all share): the two limits above then count for all of them
+# together, so one namer alone may use all of it. Leave empty to let each namer count alone.
+rate_limit_file =
+
 # Leave this unset unless you are testing a new tpdb endpoint.
 override_tpdb_address =
 

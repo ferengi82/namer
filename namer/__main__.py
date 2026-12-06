@@ -67,7 +67,7 @@ def main():
 
     arg_list = sys.argv[1:]
 
-    Http.configure(config.requests_per_10_seconds, config.requests_per_minute)
+    Http.configure(config.requests_per_10_seconds, config.requests_per_minute, config.rate_limit_file)
 
     # create a CachedSession objects for request caching.
     if config.use_requests_cache:
