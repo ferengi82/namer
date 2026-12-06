@@ -147,6 +147,12 @@ use_requests_cache = True
 # Amount of minutes that http request would be in cache
 requests_cache_expire_minutes = 10
 
+# At most so many http requests per host in any 10 seconds and in any minute. ThePornDB allows 120 per minute
+# and user, and its Cloudflare 20 per 10 seconds and IP: every namer instance and other client on the same host
+# or with the same token shares them, so keep the sum of all below.
+requests_per_10_seconds = 2
+requests_per_minute = 12
+
 # Leave this unset unless you are testing a new tpdb endpoint.
 override_tpdb_address =
 

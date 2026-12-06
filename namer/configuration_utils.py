@@ -269,6 +269,8 @@ field_info: Dict[str, Tuple[str, Optional[Callable[[Optional[str]], Any]], Optio
     'database_path': ('namer', to_path, from_path),
     'use_requests_cache': ('namer', to_bool, from_bool),
     'requests_cache_expire_minutes': ('namer', to_int, from_int),
+    'requests_per_10_seconds': ('namer', to_int, from_int),
+    'requests_per_minute': ('namer', to_int, from_int),
     'override_tpdb_address': ('namer', None, None),
     'plex_hack': ('namer', to_bool, from_bool),
     'path_cleanup': ('namer', to_bool, from_bool),

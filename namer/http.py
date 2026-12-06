@@ -7,7 +7,10 @@ from loguru import logger
 from requests import Session
 from requests.exceptions import ConnectionError, Timeout, ChunkedEncodingError
 from requests_cache import CacheMixin
+from pyrate_limiter import Duration, Limiter, Rate
 from requests_ratelimiter import LimiterMixin, LimiterSession
+from requests_ratelimiter.buckets import HostBucketFactory
+
 
 # Seconds to connect and to wait for each answer. Without them a server that
 # accepts a request and never answers holds the single processing thread forever.
@@ -24,23 +27,45 @@ class CachedLimiterSession(CacheMixin, LimiterMixin, Session):
     """Session with caching and rate-limiting."""
 
 
-class Http:
-    RATE_LIMIT = {
-        'per_minute': 60,
-        'requests_per_period': 10,
-        'period': 10,
-        'burst': 1,
-    }
+# ThePornDB allows 120 requests per minute and user, and Cloudflare in front of it 20 per 10 seconds by IP.
+# Every namer instance on a host, and every other client with the same token, shares both, so one instance
+# only takes a small part by default (namer.cfg: requests_per_10_seconds, requests_per_minute).
+REQUESTS_PER_10_SECONDS = 2
+REQUESTS_PER_MINUTE = 12
 
+
+def make_limiter(per_window: int, per_minute: int, window_ms: int = 10 * Duration.SECOND) -> Limiter:
+    """One limiter, a bucket per host, never more than per_window requests in window_ms and per_minute in a minute.
+    pyrate_limiter refuses (at the first request) a longer interval with a higher density or a limit not above the
+    shorter one's, so a limit that can never bind is left out."""
+    per_window, per_minute = max(1, int(per_window)), max(1, int(per_minute))
+    rates = []
+    if per_window < per_minute:
+        rates.append(Rate(per_window, window_ms))
+    if per_minute * window_ms <= per_window * Duration.MINUTE or not rates:
+        rates.append(Rate(per_minute, Duration.MINUTE))
+    return Limiter(HostBucketFactory(rates=rates), buffer_ms=50)
+
+
+class Http:
     RETRIES = 3
     RETRY_BACKOFF = 1
     RETRY_STATUSES = (429, 500, 502, 503, 504)
 
-    session = LimiterSession(**RATE_LIMIT)
+    # The plain and the cached session share one limiter, so their requests count together
+    limiter = make_limiter(REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE)
+    session = LimiterSession(limiter=limiter)
+
+    @staticmethod
+    def configure(per_10_seconds: int, per_minute: int):
+        """Sets the rates from namer.cfg; call it before create_cache_session"""
+        Http.limiter = make_limiter(per_10_seconds, per_minute)
+        Http.session = LimiterSession(limiter=Http.limiter)
+        logger.debug(f'At most {per_10_seconds} requests per 10 s and {per_minute} per minute and host')
 
     @staticmethod
     def create_cache_session(*args, **kwargs) -> CachedLimiterSession:
-        return CachedLimiterSession(*args, **{**Http.RATE_LIMIT, **kwargs})
+        return CachedLimiterSession(*args, **{'limiter': Http.limiter, **kwargs})
 
     @staticmethod
     def request(method: RequestType, url: str, **kwargs):

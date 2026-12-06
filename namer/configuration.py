@@ -265,6 +265,18 @@ class NamerConfig:
     Amount of minutes that http request would be in cache
     """
 
+    requests_per_10_seconds: int = 2
+    """
+    At most so many http requests per host in any 10 seconds. ThePornDB's Cloudflare allows 20 per IP,
+    shared by every namer instance and other client on the host.
+    """
+
+    requests_per_minute: int = 12
+    """
+    At most so many http requests per host in any minute. ThePornDB allows 120 per user, shared by every
+    instance and client using the same token.
+    """
+
     plex_hack: bool = False
     """
     Should plex movies have S##E## stripped out of movie names (to allow videos to be visible in plex)
@@ -581,6 +593,8 @@ class NamerConfig:
                 'database_path': str(self.database_path),
                 'use_requests_cache': self.use_requests_cache,
                 'requests_cache_expire_minutes': self.requests_cache_expire_minutes,
+                'requests_per_10_seconds': self.requests_per_10_seconds,
+                'requests_per_minute': self.requests_per_minute,
                 'override_tpdb_address': self.override_tpdb_address,
                 'plex_hack': self.plex_hack,
                 'convert_container_to': self.convert_container_to,

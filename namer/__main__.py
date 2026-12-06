@@ -61,6 +61,8 @@ def main():
 
     arg_list = sys.argv[1:]
 
+    Http.configure(config.requests_per_10_seconds, config.requests_per_minute)
+
     # create a CachedSession objects for request caching.
     if config.use_requests_cache:
         cache_file = config.database_path / 'namer_cache'
