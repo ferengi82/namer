@@ -84,3 +84,16 @@ class RateLimitTest(unittest.TestCase):
             cfg.write_text('[namer]\nrequests_per_10_seconds = 4\nrequests_per_minute = 20\n', encoding='UTF-8')
             config = default_config(cfg)
         self.assertEqual((config.requests_per_10_seconds, config.requests_per_minute), (4, 20))
+
+
+class CacheSessionTest(unittest.TestCase):
+    def test_answers_without_a_result_are_kept(self):
+        from datetime import timedelta
+
+        from namer.__main__ import create_cache_session
+
+        with tempfile.TemporaryDirectory() as folder:
+            session = create_cache_session(Path(folder) / 'namer_cache', timedelta(minutes=10))
+            self.assertEqual(tuple(session.settings.allowable_codes), (200, 404))
+            self.assertIs(session.limiter, Http.limiter)
+            session.close()

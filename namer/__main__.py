@@ -52,6 +52,12 @@ def create_default_config_if_missing():
     print('please edit the token or any other settings whose defaults you want changed.')
 
 
+def create_cache_session(cache_file: Path, expire_time: timedelta):
+    # ThePornDB answers 404 to a search without a result (a phash nobody knows): kept too, or each of the searches
+    # for one file asks again
+    return Http.create_cache_session(str(cache_file), backend='sqlite', expire_after=expire_time, ignored_parameters=['Authorization'], allowable_codes=(200, 404))
+
+
 def main():
     """
     Call main method in namer.namer or namer.watchdog.
@@ -67,7 +73,7 @@ def main():
     if config.use_requests_cache:
         cache_file = config.database_path / 'namer_cache'
         expire_time = timedelta(minutes=config.requests_cache_expire_minutes)
-        config.cache_session = Http.create_cache_session(str(cache_file), backend='sqlite', expire_after=expire_time, ignored_parameters=['Authorization'])
+        config.cache_session = create_cache_session(cache_file, expire_time)
 
     if config.use_database:
         db_file = config.database_path / 'namer_database.sqlite'
