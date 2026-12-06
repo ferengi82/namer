@@ -42,3 +42,18 @@ class FailedPageTest(unittest.TestCase):
                 self.assertEqual(actions.get_failed_files(config), [])
                 self.assertNotIn(log, actions._summaries)
                 self.assertNotIn(movie, actions._durations)
+
+    def test_a_damaged_log_does_not_take_down_the_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = sample_config()
+            config.failed_dir = Path(folder)
+            config.min_file_size = 0
+            config.write_namer_failed_log = True
+            config.add_columns_from_log = True
+            movie = config.failed_dir / 'Site - 2022-01-01 - Title.mp4'
+            shutil.copy(Path(__file__).parent / 'Big_Buck_Bunny_360_10s_2MB_h264.mp4', movie)
+            log = write_log_file(movie, ComparisonResults([], None), config)
+            log.write_bytes(log.read_bytes()[:20])
+            files = actions.get_failed_files(config)
+            self.assertEqual(len(files), 1)
+            self.assertEqual(files[0]['percentage'], 0.0)

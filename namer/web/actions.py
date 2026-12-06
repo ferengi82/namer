@@ -265,8 +265,12 @@ def log_summary(name: str, config: NamerConfig) -> Optional[tuple]:
     if kept and kept[0] == key:
         return kept[1]
 
-    log_data = _read_failed_log_file(file, stat.st_size, stat.st_mtime)
-    summary = _summary_from_results(log_data) if log_data else None
+    try:
+        log_data = _read_failed_log_file(file, stat.st_size, stat.st_mtime)
+        summary = _summary_from_results(log_data) if log_data else None
+    except Exception as error:  # a log cut off (namer stopped while writing it) must not take down the whole page
+        logger.warning('Unreadable log {}: {}', file, error)
+        summary = None
     _summaries[file] = (key, summary)
     return summary
 
@@ -313,7 +317,10 @@ def read_failed_log_file(name: str, config: NamerConfig) -> Optional[ComparisonR
 
     res: Optional[ComparisonResults] = None
     if file.is_file():
-        res = _read_failed_log_file(file, file.stat().st_size, file.stat().st_mtime)
+        try:
+            res = _read_failed_log_file(file, file.stat().st_size, file.stat().st_mtime)
+        except Exception as error:
+            logger.warning('Unreadable log {}: {}', file, error)
 
     return res
 
