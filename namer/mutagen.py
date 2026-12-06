@@ -5,12 +5,28 @@ Updates mp4 files with metadata tags readable by Plex and Apple TV App.
 from pathlib import Path
 from typing import Any, List, Optional
 
+import mutagen._util
 from loguru import logger
 from mutagen.mp4 import MP4, MP4Cover, MP4StreamInfoError
 
 from namer.comparison_results import LookedUpFileInfo
 from namer.configuration import NamerConfig
 from namer.ffmpeg import FFMpeg, FFProbeResults
+
+
+# A file whose moov atom sits in front (faststart, as videoconvert writes them) has no room for our tags and poster:
+# mutagen moves the whole movie behind it, by default 1 MiB at a time. On mergerfs that took 59 s for a 1.9 GB file,
+# with 16 MiB 14 s (22.7 s and 5.0 s from the page cache).
+MOVE_BUFFER_BYTES = 16 * 1024 * 1024
+_move_bytes = mutagen._util.move_bytes
+
+
+def _move_bytes_in_large_steps(fobj, dest: int, src: int, count: int, BUFFER_SIZE: int = MOVE_BUFFER_BYTES) -> None:  # noqa: N803
+    _move_bytes(fobj, dest, src, count, max(BUFFER_SIZE, MOVE_BUFFER_BYTES))
+
+
+# resize_bytes looks move_bytes up in its module at each call
+mutagen._util.move_bytes = _move_bytes_in_large_steps
 
 
 def resolution_to_hdv_setting(resolution: Optional[int]) -> int:
