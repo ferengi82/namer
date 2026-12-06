@@ -6,6 +6,8 @@
 |logo| Namer
 ##############
 
+.. note:: This is the fork ferengi82/namer. What it changes compared with upstream is listed in `FORK.md <FORK.md>`_.
+
 |_ci_badge| |_codecov_badge| |_pypi_badge| |_pypi_download_badge| |_download_badge| |_download_month_badge|
 
 Namer is a powerful web app, folder watchdog and command line tool for renaming video files and tagging mp4 video files in a way that helps plex/jellyfin/emby and related plugins extract that data or lookup data with the PornDB_'s plugins for plex or jellyfin/emby.
