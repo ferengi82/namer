@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 
 import jsonpickle
 import orjson
+from loguru import logger
 from werkzeug.routing import Rule
 
 from namer.command import Command, gather_target_files_from_dir, is_interesting_movie, is_relative_to
@@ -44,7 +45,25 @@ def get_failed_files(config: NamerConfig) -> List[Dict]:
     """
     Get failed files to rename.
     """
-    return list(map(lambda o: command_to_file_info(o, config), gather_target_files_from_dir(config.failed_dir, config)))
+    commands = list(gather_target_files_from_dir(config.failed_dir, config))
+    files = [command_to_file_info(command, config) for command in commands]
+
+    # forget files no longer there
+    movies = {command.target_movie_file for command in commands}
+    logs = {movie.parent / (movie.stem + '_namer.json.gz') for movie in movies}
+    for kept, present in ((_summaries, logs), (_durations, movies)):
+        for gone in [path for path in kept if path not in present]:
+            kept.pop(gone, None)
+
+    return files
+
+
+def warm_up_failed_files(config: NamerConfig):
+    """Reads the failed dir once in the background, so even the first look at the failed page is quick"""
+    try:
+        get_failed_files(config)
+    except Exception as error:  # only a head start
+        logger.warning('Could not read the failed dir ahead: {}', error)
 
 
 def get_queued_files(queue: Queue, config: NamerConfig, queue_limit: int = 100) -> List[Dict]:
@@ -73,25 +92,13 @@ def command_to_file_info(command: Command, config: NamerConfig) -> Dict:
 
     percentage, phash, oshash, duration, duration_match = 0.0, '', '', 0, None
     if config and config.write_namer_failed_log and config.add_columns_from_log and sub_path:
-        log_data = read_failed_log_file(sub_path, config)
+        summary = log_summary(sub_path, config)
         scene_duration = None
-        if log_data:
-            if log_data.results:
-                percentage = max([100 - item.phash_distance * 2.5 if item.phash_distance is not None and item.phash_distance <= 8 else item.name_match for item in log_data.results])
-                scene_duration = log_data.results[0].looked_up.duration
-
-            if log_data.fileinfo and log_data.fileinfo.hashes:
-                phash = str(log_data.fileinfo.hashes.phash)
-                oshash = log_data.fileinfo.hashes.oshash
-                duration = log_data.fileinfo.hashes.duration
+        if summary:
+            percentage, phash, oshash, duration, scene_duration = summary
 
         if not duration:
-            try:
-                probe = config.ffmpeg.ffprobe(command.target_movie_file)
-                if probe:
-                    duration = int(probe.get_format().duration)
-            except Exception:
-                pass
+            duration = movie_duration(command.target_movie_file, stat.st_size, stat.st_mtime, config)
 
         if duration and scene_duration:
             duration_match = 'match' if abs(duration - scene_duration) <= 2 else 'mismatch'
@@ -234,6 +241,70 @@ def delete_file(file_name_str: str, config: NamerConfig) -> bool:
         file_name.unlink()
 
     return not file_name.is_file()
+
+
+# The failed page shows a few values of every log. Decoding 2,483 logs with jsonpickle took 31 s per page on
+# namer-kink, and the lru_cache of 1,024 decoded logs below, read in the same order each time, never hit. Reading the
+# values from the JSON itself does not work for most logs (jsonpickle writes objects seen before as references), so
+# the values are kept per file instead, decoded once until the log changes.
+_summaries: Dict[Path, tuple] = {}
+_durations: Dict[Path, tuple] = {}
+
+
+def log_summary(name: str, config: NamerConfig) -> Optional[tuple]:
+    """(percentage, phash, oshash, duration, scene_duration) of a failed file's log, or None without a log"""
+    file = config.failed_dir / name
+    file = file.parent / (file.stem + '_namer.json.gz')
+    try:
+        stat = file.stat()
+    except OSError:
+        return None
+
+    key = (stat.st_size, stat.st_mtime)
+    kept = _summaries.get(file)
+    if kept and kept[0] == key:
+        return kept[1]
+
+    log_data = _read_failed_log_file(file, stat.st_size, stat.st_mtime)
+    summary = _summary_from_results(log_data) if log_data else None
+    _summaries[file] = (key, summary)
+    return summary
+
+
+def _percentage(phash_distance, name_match) -> float:
+    return 100 - phash_distance * 2.5 if phash_distance is not None and phash_distance <= 8 else name_match
+
+
+def _summary_from_results(log_data: ComparisonResults) -> tuple:
+    percentage, scene_duration, phash, oshash, duration = 0.0, None, '', '', 0
+    if log_data.results:
+        percentage = max(_percentage(item.phash_distance, item.name_match) for item in log_data.results)
+        scene_duration = log_data.results[0].looked_up.duration
+
+    if log_data.fileinfo and log_data.fileinfo.hashes:
+        phash = str(log_data.fileinfo.hashes.phash)
+        oshash = log_data.fileinfo.hashes.oshash
+        duration = log_data.fileinfo.hashes.duration
+
+    return percentage, phash, oshash, duration, scene_duration
+
+
+def movie_duration(file: Path, size: int, mtime: float, config: NamerConfig) -> int:
+    """Seconds of a movie by ffprobe, kept per file: asked on every load of the failed page"""
+    kept = _durations.get(file)
+    if kept and kept[0] == (size, mtime):
+        return kept[1]
+
+    duration = 0
+    try:
+        probe = config.ffmpeg.ffprobe(file)
+        if probe:
+            duration = int(probe.get_format().duration)
+    except Exception:
+        pass
+
+    _durations[file] = ((size, mtime), duration)
+    return duration
 
 
 def read_failed_log_file(name: str, config: NamerConfig) -> Optional[ComparisonResults]:

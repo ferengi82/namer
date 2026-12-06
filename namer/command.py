@@ -432,6 +432,10 @@ def make_command(input_file: Path, config: NamerConfig, nfo: bool = False, inpla
     if not target_movie:
         return None
 
+    # before parsing the name: the failed dir holds a log beside each movie, parsed for nothing before
+    if not ignore_file_restrictions and not is_interesting_movie(target_movie, config):
+        return None
+
     target_file = __exact_command(target_movie, target_dir, config)
     target_file.input_file = input_file
     target_file.tpdb_id = uuid

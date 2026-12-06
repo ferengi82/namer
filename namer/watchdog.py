@@ -27,6 +27,7 @@ from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
 from namer.name_formatter import PartialFormatter
 from namer.namer import process_file
+from namer.web.actions import warm_up_failed_files
 from namer.web.server import NamerWebServer
 
 
@@ -347,6 +348,8 @@ class MovieWatcher:
             if self.__namer_config.web:
                 self.__webserver = NamerWebServer(self.__namer_config, self.__command_queue)
                 self.__webserver.start()
+                if self.__namer_config.write_namer_failed_log and self.__namer_config.add_columns_from_log:
+                    Thread(target=warm_up_failed_files, args=(self.__namer_config,), daemon=True).start()
             self.start()
 
             try:
