@@ -6,14 +6,16 @@ to relevant locations after match the file against the theporndb.
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 import time
 from contextlib import suppress
 from pathlib import Path
 from platform import system
 from queue import Queue
-from threading import Thread
+from threading import Event, Thread
 from typing import NamedTuple, Optional
 
 import schedule
@@ -66,6 +68,9 @@ def is_file_in_use(file: Optional[Path]):
 QUIET_SECONDS = 10
 COPY_CHECK_SECONDS = 2
 
+# set when namer is asked to stop: a file still being copied in is left for the next start
+STOPPING = Event()
+
 
 def done_copying(file: Optional[Path]) -> bool:
     """
@@ -73,15 +78,19 @@ def done_copying(file: Optional[Path]) -> bool:
     change moved within QUIET_SECONDS. A file left alone that long counts at once, so a startup over thousands of
     files does not wait for each of them. False if the file is gone.
     """
-    if not file or not file.exists():
+    if not file or not file.exists() or STOPPING.is_set():
         return False
 
     while is_file_in_use(file):
+        if STOPPING.is_set():
+            return False
         time.sleep(COPY_CHECK_SECONDS)
 
     try:
         last = file.stat()
         while time.time() - last.st_mtime < QUIET_SECONDS:
+            if STOPPING.is_set():
+                return False
             time.sleep(COPY_CHECK_SECONDS)
             current = file.stat()
             if (current.st_size, current.st_mtime) == (last.st_size, last.st_mtime) and time.time() - current.st_mtime >= QUIET_SECONDS:
@@ -334,7 +343,8 @@ class MovieWatcher:
                 self.__command_queue.task_done()
                 break
 
-            handle(command)
+            if not self.__terminating:  # else it stays in the work dir and is taken up at the next start
+                handle(command)
             self.__command_queue.task_done()
 
         # Throw away any items after the None item is processed.
@@ -346,6 +356,7 @@ class MovieWatcher:
     def __init__(self, namer_config: NamerConfig):
         self.__started = False
         self.__stopped = False
+        self.__terminating = False
         self.__namer_config = namer_config
         self.__src_path = namer_config.watch_dir
         self.__event_observer = PollingObserver(timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
@@ -371,14 +382,17 @@ class MovieWatcher:
                 self.__webserver.start()
                 if self.__namer_config.write_namer_failed_log and self.__namer_config.add_columns_from_log:
                     Thread(target=warm_up_failed_files, args=(self.__namer_config,), daemon=True).start()
+            if threading.current_thread() is threading.main_thread():
+                signal.signal(signal.SIGTERM, lambda signum, frame: self.terminate())
             self.start()
 
             try:
-                while not self.__stopped:
+                while not self.__stopped and not self.__terminating:
                     schedule.run_pending()
-                    time.sleep(3)
+                    time.sleep(1)
                 self.stop()
             except KeyboardInterrupt:
+                self.terminate()
                 self.stop()
 
             self.__started = False
@@ -428,6 +442,7 @@ class MovieWatcher:
             git_hash = os.environ.get('GIT_HASH')
             print(f'Git Hash: {git_hash}')
 
+        STOPPING.clear()
         self.__schedule()
         self.__event_observer.start()
         self.__worker_thread.start()
@@ -443,6 +458,18 @@ class MovieWatcher:
                 relative_path = str(file.relative_to(self.__namer_config.watch_dir))
                 if not self.__namer_config.ignored_dir_regex.search(relative_path) and is_interesting_movie(file, self.__namer_config) and done_copying(file):
                     self.__event_handler.prepare_file_for_processing(file)
+
+    def terminate(self):
+        """
+        Asked to stop (docker stop sends SIGTERM): the file being processed is finished, the files still queued stay in
+        the work dir and go back to the watch dir at the next start (return_work_dir_leftovers). Before, docker
+        killed namer after its grace period whatever it was writing (2026-11-30: a video cut off while tagging), and
+        stop() worked off the whole queue first.
+        """
+        if not self.__terminating:
+            self.__terminating = True
+            STOPPING.set()
+            logger.warning('Stopping: the file being processed is finished, {} queued files wait for the next start', self.__command_queue.qsize())
 
     def stop(self):
         """

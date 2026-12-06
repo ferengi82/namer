@@ -1,10 +1,16 @@
+import signal
+import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from namer.command import free_path, make_command, move_command_files
-from namer.watchdog import handle, return_work_dir_leftovers
+import namer.watchdog
+from namer.watchdog import MovieWatcher, handle, return_work_dir_leftovers
 from test.utils import sample_config
 
 
@@ -128,3 +134,74 @@ class FailedProcessingTest(unittest.TestCase):
                 handle(command)
             self.assertEqual(list(config.failed_dir.iterdir()), [])
             self.assertTrue((Path(folder) / movie.name).exists())
+
+
+class TerminateTest(unittest.TestCase):
+    def test_stopping_finishes_the_current_file_and_leaves_the_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = sample_config()
+            config.min_file_size = 0
+            config.web = False
+            config.watch_dir, config.work_dir, config.failed_dir = (Path(folder) / name for name in ('watch', 'work', 'failed'))
+            for path in (config.watch_dir, config.work_dir, config.failed_dir):
+                path.mkdir()
+            commands = []
+            for number in range(3):
+                movie = config.work_dir / f'Site - 2022-01-0{number + 1} - Title.mp4'
+                movie.write_bytes(b'movie')
+                commands.append(make_command(movie, config))
+
+            handled, started = [], threading.Event()
+
+            def slow(command):
+                started.set()
+                time.sleep(0.5)
+                handled.append(command.input_file.name)
+
+            watcher = MovieWatcher(config)
+            with mock.patch('namer.watchdog.handle', side_effect=slow):
+                watcher.start()
+                for command in commands:
+                    watcher.enqueue_work(command)
+                self.assertTrue(started.wait(5))
+                watcher.terminate()
+                self.assertTrue(namer.watchdog.STOPPING.is_set())
+                watcher.stop()
+            self.assertEqual(handled, ['Site - 2022-01-01 - Title.mp4'])
+            # the others wait in the work dir for the next start
+            self.assertEqual(len(list(config.work_dir.iterdir())), 3)
+            self.assertFalse(namer.watchdog.done_copying(config.work_dir / 'Site - 2022-01-02 - Title.mp4'))
+            namer.watchdog.STOPPING.clear()
+
+    def test_sigterm_stops_namer_at_once_when_idle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / 'run.py'
+            script.write_text(
+                f"""
+import sys
+from pathlib import Path
+from loguru import logger
+sys.path.insert(0, {str(Path(__file__).parent.parent)!r})
+from test.utils import sample_config
+from namer.watchdog import MovieWatcher
+config = sample_config()
+config.web = False
+config.watch_dir, config.work_dir, config.failed_dir = (Path({folder!r}) / name for name in ('watch', 'work', 'failed'))
+for path in (config.watch_dir, config.work_dir, config.failed_dir):
+    path.mkdir()
+logger.remove()
+logger.add(sys.stdout, format='{{message}}')
+print('ready', flush=True)
+MovieWatcher(config).run()
+print('exited', flush=True)
+""",
+                encoding='UTF-8',
+            )
+            process = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+            self.assertEqual(process.stdout.readline().strip(), 'ready')
+            time.sleep(2)
+            process.send_signal(signal.SIGTERM)
+            out, _ = process.communicate(timeout=20)
+            self.assertIn('Stopping: the file being processed is finished', out)
+            self.assertIn('exited', out)
+            self.assertEqual(process.returncode, 0)
