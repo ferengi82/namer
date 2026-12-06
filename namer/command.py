@@ -72,23 +72,47 @@ class Command:
     If False then it means command was from web ui
     """
 
+    kept_existing: bool = False
+    """
+    Set by move_to_final_location when a better file of the scene was already in place and the new one was deleted
+    """
+
     config: NamerConfig
 
     def get_command_target(self):
         return str(self.target_movie_file.resolve())
 
 
+def free_path(path: Path) -> Path:
+    """
+    path itself if nothing is there yet, else the first free 'name (n).ext' (a directory: 'name (n)') beside it.
+    shutil.move replaces a file of the same name and moves into a directory of the same name.
+    """
+    if not path.exists() and not path.is_symlink():
+        return path
+
+    stem, suffix = (path.name, '') if path.is_dir() else (path.stem, path.suffix)
+    number = 1
+    while True:
+        candidate = path.with_name(f'{stem} ({number}){suffix}')
+        if not candidate.exists() and not candidate.is_symlink():
+            return candidate
+        number += 1
+
+
 def move_command_files(target: Optional[Command], new_target: Path, is_auto: bool = True) -> Optional[Command]:
     if not target:
         return None
 
+    # Never over an entry of the same name: two scenes may share a name (parts of a series with one title and date),
+    # and the work dir may hold the one still being processed (2026-12-06: five of six such copies were replaced that way)
     if target.target_directory and target.input_file == target.target_directory:
-        working_dir = Path(new_target) / target.target_directory.name
+        working_dir = free_path(Path(new_target) / target.target_directory.name)
         logger.info('Moving {} to {} for processing', target.target_directory, working_dir)
         shutil.move(target.target_directory, working_dir)
         output = make_command(working_dir, target.config, is_auto=is_auto)
     else:
-        working_file = Path(new_target) / target.target_movie_file.name
+        working_file = free_path(Path(new_target) / target.target_movie_file.name)
         shutil.move(target.target_movie_file, working_file)
         logger.info('Moving {} to {} for processing', target.target_movie_file, working_file)
         output = make_command(working_file, target.config, is_auto=is_auto)
@@ -242,7 +266,9 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
     # Create the new dir if needed and move the movie file to it.
     movie_name.parent.mkdir(exist_ok=True, parents=True)
     shutil.move(command.target_movie_file, movie_name)
+    new_location = movie_name
     movies.append(str(movie_name))
+    kept_existing = False
 
     # Now that all files are in place we'll see if we intend to minimize duplicates
     if not command.config.preserve_duplicates and movies:
@@ -263,6 +289,11 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
 
             for movie in movies:
                 Path(movie).unlink()
+
+            # The best one now sits at final_location. When that is a file that was there before, the file just
+            # moved in is gone: name the survivor, never the deleted one (tagging it raised FileNotFoundError)
+            movie_name = final_location
+            kept_existing = str(selected_movie.resolve()) != str(new_location.resolve())
 
     containing_dir: Optional[Path] = None
     if relative_path.parts:
@@ -290,6 +321,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
         set_permissions(movie_name, command.config)
 
     output = Command()
+    output.kept_existing = kept_existing
     if movie_name:
         output.target_movie_file = movie_name
         output.input_file = movie_name

@@ -137,6 +137,37 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             output_file2 = config.dest_dir / 'Evil Angel' / 'Evil Angel - 2022-01-03 - Carmela Clutch Fabulous Anal 3-Way! [WEBDL-720p](1).mp4'
             self.assertFalse(output_file2.exists())
 
+    def test_worse_copy_of_a_file_in_place_is_deleted_quietly(self):
+        """
+        preserve_duplicates off: a new copy worse than the file already in place goes, the file in place stays as it is
+        (the deleted copy used to be tagged after all, which raised FileNotFoundError).
+        """
+        better = 'Big_Buck_Bunny_720_10s_2MB_h264.mp4'
+        best = 'Big_Buck_Bunny_720_10s_2MB_h265.mp4'
+        config = sample_config()
+        config.min_file_size = 0
+        config.preserve_duplicates = False
+        config.max_desired_resolutions = -1
+        config.desired_codec = ['hevc', 'h264']
+        errors: list[str] = []
+        sink = logger.add(lambda message: errors.append(str(message)), level='ERROR')
+        try:
+            with make_watchdog_context(config) as (temp_dir, watcher, fake_tpdb):
+                in_place = config.dest_dir / 'Evil Angel' / 'Evil Angel - 2022-01-03 - Carmela Clutch Fabulous Anal 3-Way! [WEBDL-720p].mp4'
+                in_place.parent.mkdir(parents=True)
+                in_place.write_bytes((Path(__file__).parent / best).read_bytes())
+                before = in_place.read_bytes()
+                target = new_ea(config.watch_dir, use_dir=False, mp4_file_name=better)
+                wait_until_processed(watcher)
+                self.assertFalse(target.get_file().exists())
+                self.assertEqual(in_place.read_bytes(), before)
+                self.assertFalse(in_place.with_name(in_place.stem + '(1).mp4').exists())
+                self.assertEqual(list(config.failed_dir.iterdir()), [])
+        finally:
+            logger.remove(sink)
+        # the fake ThePornDB answers 404 to phash searches
+        self.assertEqual([error for error in errors if 'Server API error' not in error], [])
+
     def test_event_listener_success(self):
         """
         Test the handle function works for a directory.

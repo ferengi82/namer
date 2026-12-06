@@ -262,6 +262,11 @@ def process_file(command: Command) -> Optional[Command]:
                     return None
 
                 target = move_to_final_location(command, new_metadata)
+                if target.kept_existing:
+                    # preserve_duplicates is off and the file already there is better: it is tagged already
+                    logger.warning('Deleted {}: the file already at {} is better', command.target_movie_file, target.target_movie_file)
+                    return target
+
                 tag_in_place(target.target_movie_file, command.config, new_metadata, ffprobe_results)
                 add_extra_artifacts(target.target_movie_file, new_metadata, search_results, phash, command.config)
                 send_webhook_notification(target.target_movie_file, command.config)

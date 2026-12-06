@@ -21,7 +21,7 @@ from loguru import logger
 from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent, FileSystemMovedEvent, PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from namer.command import Command, gather_target_files_from_dir, is_interesting_movie, is_pack, make_command_relative_to, move_command_files
+from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, make_command_relative_to, move_command_files
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
@@ -99,7 +99,7 @@ def retry_failed(namer_config: NamerConfig):
             continue
 
         target = file.target_directory.name if file.parsed_dir_name and file.target_directory else file.target_movie_file.name
-        shutil.move(namer_config.failed_dir / target, namer_config.watch_dir / target)
+        shutil.move(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
 
 
 _DAY_ALIASES = {
@@ -201,6 +201,7 @@ class MovieEventHandler(PatternMatchingEventHandler):
         self.__namer_config = namer_config
         self.__enqueue_work_fn = enqueue_work_fn
         self.__command_queue = command_queue
+        self.__packs_reported = set()
 
     def on_any_event(self, event: FileSystemEvent):
         if isinstance(event, (FileModifiedEvent, FileAttribEvent)):
@@ -249,7 +250,10 @@ class MovieEventHandler(PatternMatchingEventHandler):
     def prepare_file_for_processing(self, path: Path):
         command = make_command_relative_to(input_dir=path, relative_to=self.__namer_config.watch_dir, config=self.__namer_config)
         if command and is_pack(command.target_directory, self.__namer_config):
-            logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
+            # every file of a pack sends events: say it once per directory, not for each of them (hundreds a day)
+            if command.target_directory not in self.__packs_reported:
+                self.__packs_reported.add(command.target_directory)
+                logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
             return
 
         working_command = move_command_files(command, self.__namer_config.work_dir)
