@@ -1,5 +1,5 @@
 {% if file['file'] %}
-    <button type="button" class="btn btn-success play" data-bs-toggle="modal" data-bs-target="#videoPlayer" data-file="{{ file['file'] }}" data-name="{{ file['name'] }}" title="Play">
+    <button type="button" class="btn btn-success play" data-file="{{ file['file'] }}" data-name="{{ file['name'] }}" title="Play">
         <i class="bi bi-play-fill"></i>
     </button>
     {% if config.write_namer_failed_log %}

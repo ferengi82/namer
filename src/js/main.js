@@ -33,7 +33,8 @@ const deleteFile = $('#deleteFile')
 const queueSize = $('#queueSize')
 const refreshFiles = $('#refreshFiles')
 const deleteButton = $('#deleteButton')
-const videoPlayerModal = $('#videoPlayer')
+const videoPlayer = $('#videoPlayer')
+const videoPlayerClose = $('#videoPlayerClose')
 const logFilePlayBtn = $('#logFilePlayBtn')
 const searchResultsPlayBtn = $('#searchResultsPlayBtn')
 
@@ -128,20 +129,9 @@ searchResultsPlayBtn.on('click', function () {
   openVideoPlayer($(this).data('file'), $(this).data('file'))
 })
 
-videoPlayerModal.on('hidden.bs.modal', function () {
-  const videoEl = document.getElementById('videoPlayerEl')
-  if (videoEl) {
-    videoEl.pause()
-    videoEl.removeAttribute('src')
-    videoEl.load()
-  }
-  const errorEl = document.getElementById('videoPlayerError')
-  if (errorEl) {
-    errorEl.classList.add('d-none')
-    errorEl.textContent = ''
-  }
-})
+videoPlayerClose.on('click', closeVideoPlayer)
 
+// The player is a floating panel, not a modal: opening it leaves the log or search results open
 function openVideoPlayer (file, name) {
   if (!file) {
     return
@@ -153,14 +143,133 @@ function openVideoPlayer (file, name) {
   titleSpan.attr('title', name || file)
   errorEl.classList.add('d-none')
   errorEl.textContent = ''
-  const src = `./api/v1/stream?file=${encodeURIComponent(file)}`
-  videoEl.src = src
-  videoEl.load()
+  videoPlayer.data('file', file)
+  restorePlayerBox()
+  videoPlayer.removeClass('d-none')
+  keepPlayerInView()
   videoEl.onerror = function () {
     errorEl.textContent = 'Video konnte nicht geladen oder abgespielt werden.'
     errorEl.classList.remove('d-none')
   }
+  videoEl.src = `./api/v1/stream?file=${encodeURIComponent(file)}`
+  videoEl.load()
 }
+
+function closeVideoPlayer () {
+  rememberPlayerBox()
+  videoPlayer.addClass('d-none')
+  videoPlayer.removeData('file')
+  const videoEl = document.getElementById('videoPlayerEl')
+  if (videoEl) {
+    videoEl.onerror = null
+    videoEl.pause()
+    videoEl.removeAttribute('src')
+    videoEl.load()
+  }
+  const errorEl = document.getElementById('videoPlayerError')
+  if (errorEl) {
+    errorEl.classList.add('d-none')
+    errorEl.textContent = ''
+  }
+}
+
+// A renamed or deleted file is gone from the failed folder: stop playing it
+function closeVideoPlayerFor (file) {
+  if (file && videoPlayer.data('file') === file) {
+    closeVideoPlayer()
+  }
+}
+
+const playerBoxKey = 'namer.videoPlayer.box'
+
+function rememberPlayerBox () {
+  const el = videoPlayer[0]
+  if (!el || videoPlayer.hasClass('d-none')) {
+    return
+  }
+  const box = el.getBoundingClientRect()
+  try {
+    localStorage.setItem(playerBoxKey, JSON.stringify({ left: box.left, top: box.top, width: box.width, height: box.height }))
+  } catch { // storage unavailable: the player opens at its default place
+  }
+}
+
+function restorePlayerBox () {
+  let box = null
+  try {
+    box = JSON.parse(localStorage.getItem(playerBoxKey))
+  } catch { // storage unavailable: the player opens at its default place
+  }
+  if (!box) {
+    return
+  }
+  const el = videoPlayer[0]
+  el.style.width = `${box.width}px`
+  el.style.height = `${box.height}px`
+  placePlayer(box.left, box.top)
+}
+
+function placePlayer (left, top) {
+  const el = videoPlayer[0]
+  el.style.right = 'auto'
+  el.style.bottom = 'auto'
+  el.style.left = `${left}px`
+  el.style.top = `${top}px`
+}
+
+// Never lose the header (the only handle) outside the window
+function keepPlayerInView () {
+  const el = videoPlayer[0]
+  if (!el) {
+    return
+  }
+  const box = el.getBoundingClientRect()
+  const left = Math.min(Math.max(0, box.left), Math.max(0, window.innerWidth - Math.min(box.width, 120)))
+  const top = Math.min(Math.max(0, box.top), Math.max(0, window.innerHeight - 40))
+  if (left !== box.left || top !== box.top) {
+    placePlayer(left, top)
+  }
+}
+
+videoPlayer.find('.video-float-handle').on('pointerdown', function (e) {
+  if (e.button !== 0 || $(e.target).closest('button').length) {
+    return
+  }
+  const handle = this
+  const box = videoPlayer[0].getBoundingClientRect()
+  const dx = e.clientX - box.left
+  const dy = e.clientY - box.top
+  handle.setPointerCapture(e.pointerId)
+  const move = function (ev) {
+    placePlayer(ev.clientX - dx, ev.clientY - dy)
+    keepPlayerInView()
+  }
+  const stop = function () {
+    handle.removeEventListener('pointermove', move)
+    handle.removeEventListener('pointerup', stop)
+    handle.removeEventListener('pointercancel', stop)
+    rememberPlayerBox()
+  }
+  handle.addEventListener('pointermove', move)
+  handle.addEventListener('pointerup', stop)
+  handle.addEventListener('pointercancel', stop)
+  e.preventDefault()
+})
+
+// Resized at its corner: remember that too, once the resizing stops
+if (videoPlayer.length && window.ResizeObserver) {
+  let resized
+  new ResizeObserver(function () {
+    clearTimeout(resized)
+    resized = setTimeout(rememberPlayerBox, 300)
+  }).observe(videoPlayer[0])
+}
+
+$(window).on('resize', function () {
+  if (!videoPlayer.hasClass('d-none')) {
+    keepPlayerInView()
+  }
+})
 
 function showLogFilePlayBtn (file) {
   if (!file) {
@@ -207,6 +316,7 @@ deleteButton.on('click', function () {
   }
 
   Helpers.request('./api/v1/delete', data, function () {
+    closeVideoPlayerFor(data.file)
     Helpers.removeRow(modalButton)
   })
 })
@@ -218,6 +328,7 @@ function rename () {
   }
 
   Helpers.request('./api/v1/rename', data, function () {
+    closeVideoPlayerFor(data.file)
     Helpers.removeRow(modalButton)
   })
 }

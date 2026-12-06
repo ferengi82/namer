@@ -1,16 +1,13 @@
-<div id="videoPlayer" class="modal fade" tabindex="-1" aria-labelledby="modalVideoLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 id="modalVideoLabel" class="modal-title text-truncate">Video <span></span></h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body p-0">
-                <div class="ratio ratio-16x9">
-                    <video id="videoPlayerEl" controls preload="metadata" class="w-100"></video>
-                </div>
-                <div id="videoPlayerError" class="alert alert-danger d-none m-3"></div>
-            </div>
-        </div>
+{# Not a modal: Bootstrap keeps only one modal open, so the log or search results would close when the video starts.
+   This panel floats above them; drag it by its header, resize it at its corner. #}
+<div id="videoPlayer" class="video-float card shadow-lg d-none" role="dialog" aria-labelledby="modalVideoLabel">
+    <div class="card-header d-flex align-items-center gap-2 py-1 px-2 video-float-handle">
+        <i class="bi bi-grip-vertical text-secondary"></i>
+        <h6 id="modalVideoLabel" class="mb-0 flex-grow-1 text-truncate">Video <span></span></h6>
+        <button id="videoPlayerClose" type="button" class="btn-close" aria-label="Close"></button>
+    </div>
+    <div class="card-body p-0 d-flex flex-column">
+        <video id="videoPlayerEl" controls preload="metadata" class="w-100 flex-grow-1 bg-black"></video>
+        <div id="videoPlayerError" class="alert alert-danger d-none m-2"></div>
     </div>
 </div>

@@ -19,12 +19,12 @@
 {% endblock %}
 {% block external %}
     {% if config.write_namer_failed_log %}
-        <div id="logFile" class="modal fade" tabindex="-1" aria-labelledby="modalLogsLabel" aria-hidden="true">
+        <div id="logFile" class="modal fade" tabindex="-1" data-bs-focus="false" aria-labelledby="modalLogsLabel" aria-hidden="true">
             <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 id="modalLogsLabel" class="modal-title text-truncate">Failed Log <span></span></h5>
-                        <button id="logFilePlayBtn" type="button" class="btn btn-sm btn-success me-2 d-none" data-bs-toggle="modal" data-bs-target="#videoPlayer" title="Play">
+                        <button id="logFilePlayBtn" type="button" class="btn btn-sm btn-success me-2 d-none" title="Play">
                             <i class="bi bi-play-fill"></i> Play
                         </button>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -39,7 +39,7 @@
             </div>
         </div>
     {% endif %}
-    <div id="searchForm" class="modal fade" tabindex="-1" aria-labelledby="searchFormLabel" aria-hidden="true">
+    <div id="searchForm" class="modal fade" tabindex="-1" data-bs-focus="false" aria-labelledby="searchFormLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
@@ -73,12 +73,12 @@
             </div>
         </div>
     </div>
-    <div id="searchResults" class="modal fade" tabindex="-1" aria-labelledby="modalSearchResultsLabel" aria-hidden="true">
+    <div id="searchResults" class="modal fade" tabindex="-1" data-bs-focus="false" aria-labelledby="modalSearchResultsLabel" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 id="modalSearchResultsLabel" class="modal-title text-truncate">Search Result <span></span></h5>
-                    <button id="searchResultsPlayBtn" type="button" class="btn btn-sm btn-success me-2 d-none" data-bs-toggle="modal" data-bs-target="#videoPlayer" title="Play">
+                    <button id="searchResultsPlayBtn" type="button" class="btn btn-sm btn-success me-2 d-none" title="Play">
                         <i class="bi bi-play-fill"></i> Play
                     </button>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

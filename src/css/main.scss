@@ -16,3 +16,30 @@ $gender-colours: (
     background-color: $value;
   }
 }
+
+// The video player floats above the modals (1055) and their backdrop, so log and search results stay open beside it
+.video-float {
+  position: fixed;
+  z-index: 1075;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(40vw, 960px);
+  height: calc(min(40vw, 960px) * 9 / 16 + 2.5rem);
+  min-width: 280px;
+  min-height: 200px;
+  max-width: 100vw;
+  max-height: 100vh;
+  resize: both;
+  overflow: hidden;
+
+  .video-float-handle {
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+  }
+
+  video {
+    min-height: 0;
+    object-fit: contain;
+  }
+}

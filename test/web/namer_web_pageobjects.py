@@ -132,6 +132,39 @@ class SearchSelection:
     def results(self) -> List[SearchSelectionItem]:
         return [SearchSelectionItem(item) for item in self.__items]
 
+    def play(self) -> 'VideoPlayer[SearchSelection]':
+        self.__driver.find_element(By.ID, 'searchResultsPlayBtn').click()
+        return VideoPlayer(self.__driver, self)
+
+    def is_open(self) -> Assertion['SearchSelection']:
+        return Assertion(self, self.__driver.find_element(By.ID, 'searchResults').is_displayed())
+
+
+class VideoPlayer(Generic[T]):
+    """The floating player; it leaves the modal it was opened from open"""
+
+    __driver: WebDriver
+    __panel: WebElement
+    __opened_from: T
+
+    def __init__(self, driver: WebDriver, opened_from: T):
+        self.__driver = driver
+        self.__opened_from = opened_from
+        self.__panel = driver.find_element(By.ID, 'videoPlayer')
+        WebDriverWait(driver, 10).until(lambda _: self.__panel.is_displayed())
+        sleep(0.5)  # a modal closing would be fading out by now
+
+    def source(self) -> Assertion['VideoPlayer[T]']:
+        return Assertion(self, self.__driver.find_element(By.ID, 'videoPlayerEl').get_attribute('src'))
+
+    def opened_from(self) -> T:
+        return self.__opened_from
+
+    def close(self) -> T:
+        self.__driver.find_element(By.ID, 'videoPlayerClose').click()
+        wait_until_invisible(self.__panel)
+        return self.__opened_from
+
 
 class SearchInputModal:
     __driver: WebDriver
@@ -185,6 +218,13 @@ class LogModal:
 
     def log_text(self) -> Assertion['LogModal']:
         return Assertion(self, self.__log_item.text)
+
+    def play(self) -> 'VideoPlayer[LogModal]':
+        self.__driver.find_element(By.ID, 'logFilePlayBtn').click()
+        return VideoPlayer(self.__driver, self)
+
+    def is_open(self) -> Assertion['LogModal']:
+        return Assertion(self, self.__driver.find_element(By.ID, 'logFile').is_displayed())
 
 
 class FailedItem:
