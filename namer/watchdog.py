@@ -21,7 +21,7 @@ from loguru import logger
 from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent, FileSystemMovedEvent, PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, make_command_relative_to, move_command_files
+from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, is_relative_to, make_command_relative_to, move_command_files
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
@@ -93,12 +93,24 @@ def done_copying(file: Optional[Path]) -> bool:
     return True
 
 
-@logger.catch
 def handle(command: Command):
     """
-    Responsible for processing and moving new movie files.
+    Responsible for processing and moving new movie files. A file whose processing raised stays no longer in the
+    work dir until the next restart (videoconvert took that for a stalled namer): it goes to the failed dir, from where
+    it is retried with the others.
     """
-    process_file(command)
+    try:
+        process_file(command)
+    except Exception:
+        logger.exception('Processing failed: {}', command.input_file)
+        try:
+            config = command.config
+            if command.input_file.exists() and is_relative_to(command.input_file, config.work_dir):
+                failed = move_command_files(command, config.failed_dir)
+                if failed:
+                    logger.warning('Moved to the failed dir after the error: {}', failed.input_file)
+        except Exception:
+            logger.exception('Could not move {} to the failed dir', command.input_file)
 
 
 def retry_failed(namer_config: NamerConfig):
@@ -108,17 +120,26 @@ def retry_failed(namer_config: NamerConfig):
     logger.info('Retry failed items:')
 
     # remove all old namer log files
-    for log_file in namer_config.failed_dir.rglob('**/*_namer.json.gz'):
-        log_file.unlink()
+    for log_file in list(namer_config.failed_dir.rglob('**/*_namer.json.gz')):
+        log_file.unlink(missing_ok=True)
 
-    # move all files back to watch dir.
-    for file in gather_target_files_from_dir(namer_config.failed_dir, namer_config):
+    # move all files back to watch dir: listed first (not while the dir changes), one that cannot move does not stop
+    # the others
+    moved, failed = 0, 0
+    for file in list(gather_target_files_from_dir(namer_config.failed_dir, namer_config)):
         if is_pack(file.target_directory, namer_config):
             logger.warning('Not retried, directory holds several movies: {}', file.target_directory)
             continue
 
         target = file.target_directory.name if file.parsed_dir_name and file.target_directory else file.target_movie_file.name
-        shutil.move(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
+        try:
+            shutil.move(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
+            moved += 1
+        except OSError as error:
+            failed += 1
+            logger.error('Could not retry {}: {}', target, error)
+
+    logger.info('Retry failed items: {} moved back, {} could not move', moved, failed)
 
 
 _DAY_ALIASES = {

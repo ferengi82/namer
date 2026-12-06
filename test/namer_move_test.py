@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from namer.command import free_path, make_command, move_command_files
-from namer.watchdog import return_work_dir_leftovers
+from namer.watchdog import handle, return_work_dir_leftovers
 from test.utils import sample_config
 
 
@@ -91,3 +91,40 @@ class MoveBufferTest(unittest.TestCase):
             mutagen._util.move_bytes(None, 0, 10, 20)
         self.assertEqual(move.call_args.args[4], namer.mutagen.MOVE_BUFFER_BYTES)
         self.assertGreaterEqual(namer.mutagen.MOVE_BUFFER_BYTES, 16 * 1024 * 1024)
+
+
+class FailedProcessingTest(unittest.TestCase):
+    def test_a_file_whose_processing_raised_goes_to_the_failed_dir(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = sample_config()
+            config.min_file_size = 0
+            config.work_dir, config.failed_dir = Path(folder) / 'work', Path(folder) / 'failed'
+            config.work_dir.mkdir()
+            config.failed_dir.mkdir()
+            movie = config.work_dir / 'Site - 2022-01-01 - Title.mp4'
+            movie.write_bytes(b'movie')
+            command = make_command(movie, config)
+            with mock.patch('namer.watchdog.process_file', side_effect=OSError('Network is unreachable')):
+                handle(command)
+            self.assertFalse(movie.exists())
+            self.assertEqual((config.failed_dir / movie.name).read_bytes(), b'movie')
+
+    def test_a_file_already_moved_on_stays_where_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = sample_config()
+            config.min_file_size = 0
+            config.work_dir, config.failed_dir = Path(folder) / 'work', Path(folder) / 'failed'
+            config.work_dir.mkdir()
+            config.failed_dir.mkdir()
+            movie = config.work_dir / 'Site - 2022-01-01 - Title.mp4'
+            movie.write_bytes(b'movie')
+            command = make_command(movie, config)
+
+            def moved_then_failed(cmd):
+                movie.rename(Path(folder) / movie.name)
+                raise OSError('tagging failed')
+
+            with mock.patch('namer.watchdog.process_file', side_effect=moved_then_failed):
+                handle(command)
+            self.assertEqual(list(config.failed_dir.iterdir()), [])
+            self.assertTrue((Path(folder) / movie.name).exists())
