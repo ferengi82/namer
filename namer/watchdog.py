@@ -342,10 +342,12 @@ class MovieWatcher:
         needed if running in docker as events aren't properly passed in.
         """
         if not self.__started:
-            self.start()
+            # The web server first: queueing the files waiting at startup takes long with thousands of them, and the
+            # health check asks the web server (namer-usenet was 'unhealthy' for the whole of it)
             if self.__namer_config.web:
                 self.__webserver = NamerWebServer(self.__namer_config, self.__command_queue)
                 self.__webserver.start()
+            self.start()
 
             try:
                 while not self.__stopped:
@@ -462,11 +464,34 @@ class MovieWatcher:
         self.__event_observer.schedule(self.__event_handler, str(self.__src_path), recursive=True)
 
 
+def return_work_dir_leftovers(config: NamerConfig):
+    """
+    Entries left in the work dir by a namer that was stopped or killed while processing go back to the watch dir.
+    namer never takes them up there, and refuses to start while they hold more than min_file_size: a restart loop
+    (exit 255) that kept namer-usenet down for days. Nothing has been written to them in the work dir yet: they are
+    tagged only after moving on to the destination.
+    """
+    work_dir, watch_dir = config.work_dir, config.watch_dir
+    if not work_dir or not watch_dir or not work_dir.is_dir() or not watch_dir.is_dir() or work_dir == watch_dir:
+        return
+
+    for entry in sorted(work_dir.iterdir()):
+        target = free_path(watch_dir / entry.name)
+        try:
+            shutil.move(entry, target)
+        except OSError as error:
+            logger.error('Could not return {} from the work dir: {}', entry, error)
+            continue
+        logger.warning('Returned {} from the work dir to {}', entry, target)
+
+
 def create_watcher(namer_watchdog_config: NamerConfig) -> MovieWatcher:
     """
     Configure and start a watchdog looking for new Movies.
     """
     logger.info(namer_watchdog_config)
+
+    return_work_dir_leftovers(namer_watchdog_config)
 
     if not verify_configuration(namer_watchdog_config, PartialFormatter()):
         sys.exit(-1)
