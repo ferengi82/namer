@@ -36,4 +36,9 @@
             </li>
         </ul>
     </li>
+    {% if instance_name %}
+        <li class="nav-item ms-auto d-flex align-items-center">
+            <span class="fw-semibold text-body-secondary px-2" title="Instance">{{ instance_name }}</span>
+        </li>
+    {% endif %}
 </ul>

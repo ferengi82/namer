@@ -5,6 +5,7 @@ A wrapper allowing shutdown of a Flask server.
 import datetime
 import logging
 import mimetypes
+import os
 from queue import Queue
 from threading import Thread
 from typing import Any, List, Optional, Union
@@ -86,6 +87,8 @@ class GenericWebServer:
             'bool_to_icon': self.bool_to_icon,
         }
         self.__app.jinja_env.globals.update(**functions)
+        # shown in the navigation bar and the page title, to tell several instances apart
+        self.__app.jinja_env.globals['instance_name'] = os.environ.get('NAMER_INSTANCE_NAME', '').strip()
 
         filters = {
             'timestamp_to_datetime': self.timestamp_to_datetime,

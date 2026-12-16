@@ -71,12 +71,15 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Durations** in the failed list, on result cards and in the log details (`HH:MM:SS`, from the log, ffprobe as
   fallback). The local file duration is shown on each card and highlighted red when it differs from the scene by more
   than 2 s; failed rows are coloured green/red by whether the duration matches the best scene.
+- **Instance name:** with the environment variable `NAMER_INSTANCE_NAME` set (e.g. to the container name), it is
+  shown at the right end of the navigation bar and in the page title, to tell several instances apart.
 
 ## Configuration
 
 - `retry_time` also accepts `disabled` and `weekly [DAY] HH:MM`; unknown syntax fails loudly at start.
 - New keys, all with defaults, so existing configs keep working: `[namer]` `requests_per_10_seconds`,
   `requests_per_minute`, `rate_limit_file`; `[watchdog]` `watch_poll_seconds`.
+- Environment variable `NAMER_INSTANCE_NAME` (optional): name shown in the web UI.
 
 ## Build / CI
 
