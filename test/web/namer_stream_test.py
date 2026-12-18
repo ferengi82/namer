@@ -10,7 +10,8 @@ from unittest.mock import patch, MagicMock
 
 from flask import Flask
 
-from namer.web.routes.stream import get_routes
+from namer.ffmpeg import FFProbeFormat, FFProbeResults, FFProbeStream
+from namer.web.routes.stream import _codec_args, _plays_natively, get_routes
 from test.utils import sample_config
 
 
@@ -30,6 +31,11 @@ class StreamBlueprintTests(unittest.TestCase):
         # config; the stream endpoint whitelist is derived from this.
         if not self.config.target_extensions:
             self.config.target_extensions = ['mp4', 'm4v', 'webm', 'mkv', 'avi', 'mov']
+
+        # the fake files are no videos; tests that need stream info patch their own probe in
+        probe_patcher = patch.object(self.config.ffmpeg, 'ffprobe', return_value=None)
+        probe_patcher.start()
+        self.addCleanup(probe_patcher.stop)
 
         self.app = Flask(__name__)
         self.app.register_blueprint(get_routes(self.config))
@@ -137,10 +143,9 @@ class StreamBlueprintTests(unittest.TestCase):
         self.assertIn(b'FAKEMP4DATA', body)
         popen_mock.assert_called_once()
         called_args = popen_mock.call_args[0][0]
-        self.assertIn('-vcodec', called_args)
-        self.assertIn('copy', called_args)
-        self.assertIn('-acodec', called_args)
-        self.assertIn('aac', called_args)
+        self.assertEqual(called_args[called_args.index('-c:v') + 1], 'copy')
+        self.assertEqual(called_args[called_args.index('-c:a') + 1], 'aac')
+        self.assertIn('-sn', called_args)
         self.assertIn('-f', called_args)
         self.assertIn('mp4', called_args)
         self.assertTrue(any('frag_keyframe' in str(a) for a in called_args))
@@ -176,6 +181,42 @@ class StreamBlueprintTests(unittest.TestCase):
             resp.close()
 
         proc_mock.kill.assert_called()
+
+
+class StreamCodecChoiceTests(unittest.TestCase):
+    """
+    Which streams are copied and which are re-encoded for the browser.
+    """
+
+    @staticmethod
+    def _probe(video_codec, audio_codec):
+        streams = []
+        for index, (codec_type, codec) in enumerate((('video', video_codec), ('audio', audio_codec))):
+            if codec:
+                stream = FFProbeStream()
+                stream.index, stream.codec_type, stream.codec_name = index, codec_type, codec
+                streams.append(stream)
+        return FFProbeResults(streams, FFProbeFormat())
+
+    def test_browser_codecs_are_copied(self):
+        args = _codec_args(self._probe('h264', 'aac'))
+        self.assertEqual(args[args.index('-c:v') + 1], 'copy')
+        self.assertEqual(args[args.index('-c:a') + 1], 'copy')
+        self.assertIn('aac_adtstoasc', args)
+
+    def test_other_codecs_are_reencoded(self):
+        args = _codec_args(self._probe('wmv2', 'wmav2'))
+        self.assertEqual(args[args.index('-c:v') + 1], 'libx264')
+        self.assertEqual(args[args.index('-c:a') + 1], 'aac')
+        self.assertNotIn('aac_adtstoasc', args)
+
+    def test_native_container_with_foreign_codec_is_not_native(self):
+        self.assertTrue(_plays_natively('.mp4', self._probe('h264', 'aac')))
+        self.assertFalse(_plays_natively('.mp4', self._probe('mpeg4', 'mp3')))
+        self.assertFalse(_plays_natively('.webm', self._probe('h264', 'aac')))
+        self.assertTrue(_plays_natively('.webm', self._probe('vp9', 'opus')))
+        self.assertFalse(_plays_natively('.mkv', self._probe('h264', 'aac')))
+        self.assertTrue(_plays_natively('.mp4', None))
 
 
 if __name__ == '__main__':

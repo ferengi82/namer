@@ -9,15 +9,57 @@ everything else is remuxed to fragmented MP4 via an ``ffmpeg`` subprocess pipe.
 import mimetypes
 import subprocess
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, List, Optional
 
 from flask import Blueprint, Response, abort, request, send_file, stream_with_context
 from loguru import logger
 
 from namer.configuration import NamerConfig
+from namer.ffmpeg import FFProbeResults
 
 
 _NATIVE_BROWSER_EXTS = {'.mp4', '.m4v', '.webm'}
+
+# what current browsers decode inside mp4/webm; anything else (mpeg4 part 2/xvid, mpeg2, wmv, flv1, vc1, ...) is re-encoded
+_BROWSER_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp9', 'vp8'}
+_BROWSER_AUDIO_CODECS = {'aac', 'mp3', 'opus'}
+_WEBM_CODECS = {'vp8', 'vp9', 'av1', 'opus', 'vorbis'}
+
+
+def _codec_args(probe: Optional[FFProbeResults]) -> List[str]:
+    """
+    Copy what the browser can decode, re-encode the rest as fast as possible. Without a probe, the old behaviour.
+    """
+    video = probe.get_default_video_stream() if probe else None
+    audio = probe.get_default_audio_stream() if probe else None
+
+    args = ['-map', '0:V:0?', '-map', '0:a:0?', '-sn', '-dn']
+    if video is None or video.codec_name in _BROWSER_VIDEO_CODECS:
+        args += ['-c:v', 'copy']
+    else:
+        args += ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p']
+
+    if audio is not None and audio.codec_name in _BROWSER_AUDIO_CODECS:
+        args += ['-c:a', 'copy']
+        if audio.codec_name == 'aac':
+            # aac from mpeg-ts comes as adts, fragmented mp4 on a pipe takes it only converted (no-op for other aac)
+            args += ['-bsf:a', 'aac_adtstoasc']
+    else:
+        args += ['-c:a', 'aac', '-ac', '2']
+
+    return args
+
+
+def _plays_natively(suffix: str, probe: Optional[FFProbeResults]) -> bool:
+    if suffix not in _NATIVE_BROWSER_EXTS:
+        return False
+
+    if not probe:
+        return True
+
+    allowed = _WEBM_CODECS if suffix == '.webm' else _BROWSER_VIDEO_CODECS | _BROWSER_AUDIO_CODECS
+    streams = [stream for stream in (probe.get_default_video_stream(), probe.get_default_audio_stream()) if stream]
+    return all(stream.codec_name in allowed for stream in streams)
 
 
 def _resolve_requested_file(file_param: str, config: NamerConfig) -> Path:
@@ -56,7 +98,7 @@ def _resolve_requested_file(file_param: str, config: NamerConfig) -> Path:
     return requested
 
 
-def _iter_ffmpeg_output(ffmpeg_cmd: str, source: Path, start_seconds: float = 0.0) -> Iterator[bytes]:
+def _iter_ffmpeg_output(ffmpeg_cmd: str, source: Path, start_seconds: float = 0.0, probe: Optional[FFProbeResults] = None) -> Iterator[bytes]:
     """
     Spawn ffmpeg as a subprocess and yield its stdout bytes as a remuxed
     fragmented MP4 stream. The subprocess is killed deterministically when
@@ -64,6 +106,7 @@ def _iter_ffmpeg_output(ffmpeg_cmd: str, source: Path, start_seconds: float = 0.
     """
     args = [
         ffmpeg_cmd,
+        '-nostdin',
         '-hide_banner',
         '-loglevel', 'error',
     ]
@@ -71,10 +114,10 @@ def _iter_ffmpeg_output(ffmpeg_cmd: str, source: Path, start_seconds: float = 0.
         # Keyframe-accurate seek placed before ``-i`` for fast input seeking.
         args += ['-ss', f'{start_seconds:.3f}']
     args += [
+        '-fflags', '+genpts',
         '-i', str(source),
+        *_codec_args(probe),
         '-f', 'mp4',
-        '-vcodec', 'copy',
-        '-acodec', 'aac',
         '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
         '-',
     ]
@@ -113,7 +156,10 @@ def get_routes(config: NamerConfig) -> Blueprint:
         requested = _resolve_requested_file(file_param, config)
 
         suffix = requested.suffix.lower()
-        if suffix in _NATIVE_BROWSER_EXTS:
+        native_container = suffix in _NATIVE_BROWSER_EXTS
+        # an mp4 may still hold a codec browsers can not decode (xvid, mpeg2, ...): those go through ffmpeg too
+        probe = config.ffmpeg.ffprobe(requested) if native_container and config.ffmpeg else None
+        if _plays_natively(suffix, probe):
             mime, _ = mimetypes.guess_type(requested.name)
             return send_file(
                 requested,
@@ -125,7 +171,7 @@ def get_routes(config: NamerConfig) -> Blueprint:
         # Extension whitelist guards against arbitrary binary input being
         # fed to ffmpeg; only configured namer target extensions are allowed.
         allowed_exts = {f'.{ext.lower().lstrip(".")}' for ext in (config.target_extensions or [])}
-        if allowed_exts and suffix not in allowed_exts:
+        if allowed_exts and suffix not in allowed_exts and not native_container:
             abort(415)
 
         # HEAD: answer without launching ffmpeg. Omitting Content-Length
@@ -138,8 +184,11 @@ def get_routes(config: NamerConfig) -> Blueprint:
         except (TypeError, ValueError):
             start_seconds = 0.0
 
+        if probe is None and config.ffmpeg:
+            probe = config.ffmpeg.ffprobe(requested)
+
         ffmpeg_cmd = config.ffmpeg.get_ffmpeg_cmd() if config.ffmpeg else 'ffmpeg'
-        generator = _iter_ffmpeg_output(ffmpeg_cmd, requested, start_seconds)
+        generator = _iter_ffmpeg_output(ffmpeg_cmd, requested, start_seconds, probe)
         response = Response(stream_with_context(generator), mimetype='video/mp4')
         # Streamed responses must not be compressed; transcoded MP4 is already
         # as small as it will get and gzip would break progressive playback.
