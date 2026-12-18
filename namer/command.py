@@ -184,7 +184,25 @@ def extract_relevant_attributes(ffprobe_results: Optional[FFProbeResults], confi
     if not stream:
         return 0, 0, 0
 
-    return stream.duration, stream.height if stream.height else 0, get_codec_value(stream.codec_name.lower(), config)
+    # mkv, webm and others give no duration per stream, only for the whole file
+    duration = stream.duration if stream.duration and stream.duration > 0 else ffprobe_results.get_format().duration
+    return duration, stream.height if stream.height else 0, get_codec_value(stream.codec_name.lower(), config)
+
+
+# Two encodes of one scene differ in duration by fractions of a second: within this, resolution and codec decide
+DURATION_TOLERANCE_SECONDS = 2.0
+
+
+def better_movie(current: Tuple[float, int, int], selected: Tuple[float, int, int]) -> bool:
+    """
+    True if current is the better of two copies: clearly longer (the other one is cut off), else the higher
+    resolution, else the more desired codec. Comparing durations exactly made a 1080p copy a few milliseconds longer
+    win over a 2160p one, and the 2160p one was deleted.
+    """
+    if abs(current[0] - selected[0]) > DURATION_TOLERANCE_SECONDS:
+        return current[0] > selected[0]
+
+    return greater_than(current[1:], selected[1:])
 
 
 def get_codec_value(codec: str, config: NamerConfig) -> int:
@@ -218,7 +236,7 @@ def selected_best_movie(movies: List[str], config: NamerConfig) -> Optional[Path
             current_movie = Path(current_movie_str)
             current_values = extract_relevant_attributes(config.ffmpeg.ffprobe(current_movie), config)
             if current_values[1] <= config.max_desired_resolutions or config.max_desired_resolutions == -1:  # noqa: SIM102
-                if greater_than(current_values, selected_values):
+                if better_movie(current_values, selected_values):
                     selected_values = current_values
                     selected = current_movie
 
