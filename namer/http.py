@@ -246,6 +246,29 @@ class Http:
         return Http.request(RequestType.HEAD, url, **kwargs)
 
     @staticmethod
+    def download_to(url: str, target: Path, **kwargs) -> bool:
+        """
+        Streams url into target without holding it in memory (trailers are hundreds of MB). It is written beside
+        target first, so an interrupted download never leaves a part that later counts as done.
+        """
+        kwargs.setdefault('stream', True)
+        part = target.with_name(target.name + '.part')
+        try:
+            with Http.get(url, **kwargs) as response:
+                if not response.ok:
+                    return False
+
+                with open(part, 'wb') as file:
+                    for data in response.iter_content(1024 * 1024):
+                        if data:
+                            file.write(data)
+
+            part.replace(target)
+            return True
+        finally:
+            part.unlink(missing_ok=True)
+
+    @staticmethod
     def download_file(url: str, **kwargs) -> Optional[BytesIO]:
         kwargs.setdefault('stream', True)
 
@@ -255,7 +278,8 @@ class Http:
 
             file = BytesIO()
 
-            for data in response.iter_content(1024):
+            # 1 KiB steps made a trailer of some 100 MB take a hundred thousand reads
+            for data in response.iter_content(1024 * 1024):
                 if data:
                     file.write(data)
 

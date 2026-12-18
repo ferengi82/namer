@@ -8,10 +8,12 @@ import itertools
 import random
 import re
 import sys
+from collections import OrderedDict
 from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from threading import Lock
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 import orjson
@@ -250,19 +252,51 @@ def __request_response_json_object(url: str, config: NamerConfig, method: Reques
     return response
 
 
-@logger.catch
-def download_file(url: str, file: Path, config: NamerConfig) -> bool:
+def __download_headers(url: str, config: NamerConfig) -> Dict[str, str]:
     headers = {
         'User-Agent': 'namer-1',
     }
     if 'theporndb.net' in url:
         headers['Authorization'] = f'Bearer {config.porndb_token}'
 
-    http_file = Http.download_file(url, headers=headers)
-    if http_file:
-        file.write_bytes(http_file.getbuffer().tobytes())
+    return headers
 
-    return bool(http_file)
+
+def __download_bytes(url: str, config: NamerConfig) -> Optional[bytes]:
+    http_file = Http.download_file(url, headers=__download_headers(url, config))
+    return http_file.getvalue() if http_file else None
+
+
+@logger.catch
+def download_file(url: str, file: Path, config: NamerConfig) -> bool:
+    return Http.download_to(url, file, headers=__download_headers(url, config))
+
+
+# The poster is fetched for the mp4 tags and again for the poster file next to the movie: the last few images are
+# kept, so the second one costs no (rate limited) request.
+_RECENT_IMAGES: OrderedDict[str, bytes] = OrderedDict()
+_RECENT_IMAGES_MAX = 8
+_RECENT_IMAGES_LOCK = Lock()
+
+
+def __download_image(url: str, file: Path, config: NamerConfig) -> bool:
+    with _RECENT_IMAGES_LOCK:
+        data = _RECENT_IMAGES.get(url)
+        if data is not None:
+            _RECENT_IMAGES.move_to_end(url)
+
+    if data is None:
+        data = __download_bytes(url, config)
+        if data is None:
+            return False
+
+        with _RECENT_IMAGES_LOCK:
+            _RECENT_IMAGES[url] = data
+            while len(_RECENT_IMAGES) > _RECENT_IMAGES_MAX:
+                _RECENT_IMAGES.popitem(last=False)
+
+    file.write_bytes(data)
+    return True
 
 
 @logger.catch
@@ -271,7 +305,7 @@ def get_image(url: str, infix: str, video_file: Optional[Path], config: NamerCon
         file = video_file.parent / (video_file.stem + infix + '.' + config.image_format)
         if url.startswith('http') and not file.exists():
             file.parent.mkdir(parents=True, exist_ok=True)
-            if download_file(url, file, config):
+            if __download_image(url, file, config):
                 with Image.open(file) as img:
                     if config.image_format == 'jpeg' and img.mode in ('RGBA', 'P'):
                         img = img.convert('RGB')
@@ -295,7 +329,7 @@ def get_trailer(url: Optional[str], video_file: Optional[Path], namer_config: Na
     """
     if namer_config.trailer_location and url and video_file:
         logger.info('Attempting to download trailer')
-        location = namer_config.trailer_location[: max([idx for idx, x in enumerate(namer_config.trailer_location) if x == '.'])]
+        location = namer_config.trailer_location.rpartition('.')[0] or namer_config.trailer_location
         url_parts = url.split('?')[0].split('.')
 
         ext = 'mp4'
@@ -511,9 +545,17 @@ def __get_metadataapi_net_fileinfo(name_parts: Optional[FileInfo], namer_config:
     return []
 
 
+# Site names never change, but are asked for the parent and the network of every search result (up to 25 per search,
+# each a rate limited request, the requests cache forgets them after requests_cache_expire_minutes): kept per process.
+_SITE_NAMES: Dict[Tuple[str, str], str] = {}
+
+
 @logger.catch
 def get_site_name(site_id: str, namer_config: NamerConfig) -> Optional[str]:
-    site = None
+    key = (str(namer_config.override_tpdb_address), str(site_id))
+    site = _SITE_NAMES.get(key)
+    if site is not None:
+        return site
 
     url = f'{namer_config.override_tpdb_address}/sites/{site_id}'
     json_response = __request_response_json_object(url, namer_config)
@@ -521,6 +563,8 @@ def get_site_name(site_id: str, namer_config: NamerConfig) -> Optional[str]:
     if json_response and json_response.strip() != '':
         json_obj = orjson.loads(json_response)
         site = json_obj['data']['name']
+        if site:
+            _SITE_NAMES[key] = site
 
     return site
 
