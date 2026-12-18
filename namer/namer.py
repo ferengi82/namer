@@ -17,17 +17,17 @@ from typing import List, Optional
 import orjson
 from loguru import logger
 
-from namer.command import Command, is_pack, make_command, move_command_files, move_to_final_location, set_permissions, write_log_file
+from namer.command import Command, free_path, is_pack, make_command, move_command_files, move_to_final_location, set_permissions, write_log_file
 from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, SceneHash
 from namer.configuration import ImageDownloadType, NamerConfig
 from namer.configuration_utils import default_config, verify_configuration
 from namer.database import search_file_in_database, write_file_to_database
-from namer.ffmpeg import FFMpeg, FFProbeResults
+from namer.ffmpeg import FFProbeResults
 from namer.fileinfo import FileInfo
 from namer.http import Http
 from namer.metadataapi import get_complete_metadataapi_net_fileinfo, get_image, get_trailer, match, share_hash
 from namer.moviexml import parse_movie_xml_file, write_nfo
-from namer.mutagen import update_mp4_file
+from namer.mutagen import TAGGABLE_SUFFIXES, update_mp4_file
 from namer.name_formatter import PartialFormatter
 from namer.videophash import PerceptualHash, return_perceptual_hash
 
@@ -116,7 +116,7 @@ def tag_in_place(video: Optional[Path], config: NamerConfig, new_metadata: Looke
     """
     if new_metadata and video:
         poster = None
-        if config.enabled_tagging and video.suffix.lower() == '.mp4':
+        if config.enabled_tagging and video.suffix.lower() in TAGGABLE_SUFFIXES:
             if config.enabled_poster:
                 random = ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
                 poster = get_image(new_metadata.poster_url, random, video, config) if new_metadata.poster_url else None
@@ -181,12 +181,14 @@ def process_file(command: Command) -> Optional[Command]:
         new_metadata: Optional[LookedUpFileInfo] = None
         search_results: ComparisonResults = ComparisonResults([], None)
         # convert container type if requested.
-        if command.config.convert_container_to and command.target_movie_file.suffix != command.config.convert_container_to:
-            new_loc = command.target_movie_file.parent.joinpath(Path(command.target_movie_file.stem + '.' + command.config.convert_container_to))
-            if FFMpeg().convert(command.target_movie_file, new_loc):
+        # the suffix carries its dot and any case ('.MKV'), the setting may be written as 'mp4' or '.mp4'
+        container = (command.config.convert_container_to or '').strip().lstrip('.').lower()
+        if container and command.target_movie_file.suffix.lower() != '.' + container:
+            new_loc = free_path(command.target_movie_file.with_suffix('.' + container))
+            if command.config.ffmpeg.convert(command.target_movie_file, new_loc):
                 command.target_movie_file = new_loc
                 if command.parsed_file:
-                    command.parsed_file.extension = command.config.convert_container_to
+                    command.parsed_file.extension = container
         # Match to nfo files, if enabled and found.
         if command.write_from_nfos:
             new_metadata = get_local_metadata_if_requested(command.target_movie_file)

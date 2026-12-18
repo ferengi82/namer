@@ -40,6 +40,23 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
         self.assertEqual(name.trans, False)
         self.assertEqual(name.extension, 'mp4')
 
+    def test_parse_short_and_long_extensions(self):
+        """
+        Two letter extensions (mpeg-ts) parse too, and a literal '.' in a parser template does not eat the extension.
+        """
+        for filename, extension in (('EvilAngel.22.01.03.Carmela.Clutch.XXX.1080p.ts', 'ts'), ('EvilAngel.22.01.03.Carmela.Clutch.m2ts', 'm2ts')):
+            name = parse_file_name(filename, sample_config())
+            self.assertEqual(name.site, 'EvilAngel')
+            self.assertEqual(name.date, '2022-01-03')
+            self.assertEqual(name.name, 'Carmela Clutch')
+            self.assertEqual(name.extension, extension)
+
+        config = sample_config()
+        config.name_parser = '{_site} - {_ts}{_name}.{_ext}'
+        name = parse_file_name('EvilAngel - Carmela Clutch.mp4', config)
+        self.assertEqual(name.name, 'Carmela Clutch')
+        self.assertEqual(name.extension, 'mp4')
+
     def test_source_filename_available_when_parser_does_not_match(self):
         """
         Unparseable filenames may still match via perceptual hash.

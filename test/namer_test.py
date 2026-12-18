@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from loguru import logger
@@ -53,6 +54,20 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
         with environment() as (temp_dir, fake_tpdb, config):
             targets = [new_ea(temp_dir, use_dir=False)]
             main(['-f', str(targets[0].file), '-c', str(config.config_file)])
+            output = MP4(targets[0].get_file().parent / 'Evil Angel - 2022-01-03 - Carmela Clutch Fabulous Anal 3-Way! [WEBDL-240].mp4')
+            self.assertEqual(output.get('\xa9nam'), ['Carmela Clutch: Fabulous Anal 3-Way!'])
+
+    def test_convert_container_skips_files_already_in_it(self: unittest.TestCase):
+        """
+        convert_container_to compared '.mp4' with 'mp4' and started ffmpeg for every file, also for those in it already.
+        """
+        config = sample_config()
+        config.convert_container_to = 'MP4'
+        with environment(config) as (temp_dir, fake_tpdb, config):
+            targets = [new_ea(temp_dir, use_dir=False)]
+            with patch.object(type(config.ffmpeg), 'convert') as convert:
+                main(['-f', str(targets[0].file), '-c', str(config.config_file)])
+            convert.assert_not_called()
             output = MP4(targets[0].get_file().parent / 'Evil Angel - 2022-01-03 - Carmela Clutch Fabulous Anal 3-Way! [WEBDL-240].mp4')
             self.assertEqual(output.get('\xa9nam'), ['Carmela Clutch: Fabulous Anal 3-Way!'])
 

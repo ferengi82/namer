@@ -166,6 +166,31 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             self.assertEqual(mp4.get('\xa9alb'), [])
             self.assertEqual(mp4.get('tvnn'), [])
 
+    def test_cast_plist_is_valid_xml(self):
+        """
+        Names and urls with '&' or '<' must not break the iTunMOVI plist.
+        """
+        import xml.etree.ElementTree as ElementTree
+
+        from namer.comparison_results import Performer
+
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            target_file = Path(tmpdir) / 'Site.22.01.01.painful.pun.XXX.720p.xpost.m4v'
+            shutil.copy(Path(__file__).resolve().parent / 'Site.22.01.01.painful.pun.XXX.720p.xpost.mp4', target_file)
+            info = LookedUpFileInfo()
+            info.name = 'Tom & Jerry'
+            info.site = 'Brazzers <Exxtra>'
+            info.source_url = 'https://example.com/scene?id=1&ref=2'
+            info.performers = [Performer('Tom & Jerry', role='Him & Her')]
+            update_mp4_file(target_file, info, None, FFMpeg().ffprobe(target_file), NamerConfig())
+            plist = MP4(target_file)['----:com.apple.iTunes:iTunMOVI'][0]
+            root = ElementTree.fromstring(bytes(plist))
+            texts = [element.text for element in root.iter('string')]
+            self.assertIn('Tom & Jerry', texts)
+            self.assertIn('Him & Her', texts)
+            self.assertIn('Brazzers <Exxtra>', texts)
+            self.assertIn('https://example.com/scene?id=1&ref=2', texts)
+
 
 if __name__ == '__main__':
     unittest.main()

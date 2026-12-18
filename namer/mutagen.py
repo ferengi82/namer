@@ -4,6 +4,7 @@ Updates mp4 files with metadata tags readable by Plex and Apple TV App.
 
 from pathlib import Path
 from typing import Any, List, Optional
+from xml.sax.saxutils import escape
 
 import mutagen._util
 from loguru import logger
@@ -13,6 +14,9 @@ from namer.comparison_results import LookedUpFileInfo
 from namer.configuration import NamerConfig
 from namer.ffmpeg import FFMpeg, FFProbeResults
 
+
+# mutagen writes iTunes atoms into any ISO base media file; m4v is the same container as mp4
+TAGGABLE_SUFFIXES = ('.mp4', '.m4v')
 
 # A file whose moov atom sits in front (faststart, as videoconvert writes them) has no room for our tags and poster:
 # mutagen moves the whole movie behind it, by default 1 MiB at a time. On mergerfs that took 59 s for a 1.9 GB file,
@@ -125,18 +129,19 @@ def update_mp4_file(mp4: Path, looked_up: LookedUpFileInfo, poster: Optional[Pat
         set_single_if_not_none(video, '\xa9cmt', looked_up.source_url)
         video['----:com.apple.iTunes:iTunEXTC'] = 'mpaa|XXX|0|'.encode('UTF-8', errors='ignore')
         itunes_movie = '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
-        itunes_movie += f'<key>copy-warning</key><string>{looked_up.source_url}</string>'
-        itunes_movie += f'<key>studio</key> <string>{looked_up.site}</string>'
-        itunes_movie += f'<key>tpdbid</key> <string>{looked_up.look_up_site_id}</string>'
+        # values must be escaped: an '&' in a url or a name made the plist invalid, and players dropped the cast
+        itunes_movie += f'<key>copy-warning</key><string>{_xml(looked_up.source_url)}</string>'
+        itunes_movie += f'<key>studio</key> <string>{_xml(looked_up.site)}</string>'
+        itunes_movie += f'<key>tpdbid</key> <string>{_xml(looked_up.look_up_site_id)}</string>'
         itunes_movie += '<key>cast</key> <array>'
 
         for performer in looked_up.performers:
             if performer.name:
                 performer_name = f'{performer.name} ({performer.disambiguation})' if config.use_disambiguation and performer.disambiguation else performer.name
 
-                itunes_movie += f'<dict> <key>name</key> <string>{performer_name}</string>'
+                itunes_movie += f'<dict> <key>name</key> <string>{_xml(performer_name)}</string>'
                 if performer.role:
-                    itunes_movie += f'<key>role</key> <string>{performer.role}</string>'
+                    itunes_movie += f'<key>role</key> <string>{_xml(performer.role)}</string>'
                 itunes_movie += '</dict>'
 
         itunes_movie += '</array>'
@@ -150,6 +155,10 @@ def update_mp4_file(mp4: Path, looked_up: LookedUpFileInfo, poster: Optional[Pat
         logger.info('Updated atom tags: {}', mp4)
     else:
         logger.warning('Can not update tags of a non-existent file: {}', mp4)
+
+
+def _xml(value: Any) -> str:
+    return escape(str(value)) if value is not None else ''
 
 
 def add_poster(poster, video):

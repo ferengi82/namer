@@ -94,7 +94,12 @@ class VideoPerceptualHash:
                 queue.append(future)
 
         concurrent.futures.wait(queue)
-        images = [item.result() for item in queue]
+        try:
+            images = [item.result() for item in queue]
+        except Exception as error:
+            # a damaged or cut off movie: no phash, the name may still find it
+            logger.warning('Could not take the screenshots for a phash of "{}": {}', file, error)
+            return []
 
         return images
 

@@ -64,7 +64,7 @@ class NamerConfig:
     _ts             r'((?P<trans>[T|t][S|s])'+_sep+'){0,1}'
     _name           r'(?P<name>(?:.(?![0-9]{2,4}[\\.\\- ][0-9]{2}[\\.\\- ][0-9]{2}))*)'
     _dot            r'\\.'
-    _ext            r'(?P<ext>[a-zA-Z0-9]{3,4})$'
+    _ext            r'(?<![a-zA-Z0-9])(?P<ext>[a-zA-Z0-9]{2,4})$'
     ```
 
     The parts extracted from the file will be used in matching.
@@ -157,7 +157,7 @@ class NamerConfig:
 
     target_extensions: List[str]
     """
-    File types namer targets, only 'mp4's can be tagged, others can be renamed.
+    File types namer targets, only mp4 and m4v can be tagged, others can be renamed.
     """
 
     write_namer_log: bool = False

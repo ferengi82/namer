@@ -101,7 +101,7 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
     _ts             r'((?P<trans>[T|t][S|s])'+_sep+'){0,1}'
     _name           r'(?P<name>(?:.(?![0-9]{2,4}[\\.\\- ][0-9]{2}[\\.\\- ][0-9]{2}))*)'
     _dot            r'\\.'
-    _ext            r'(?P<ext>[a-zA-Z0-9]{3,4})$'
+    _ext            r'(?<![a-zA-Z0-9])(?P<ext>[a-zA-Z0-9]{2,4})$'
     ```
     """
 
@@ -112,7 +112,7 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
     _ts = r'((?P<trans>[T|t][S|s])' + _sep + '){0,1}'
     _name = r'(?P<name>(?:.(?![0-9]{2,4}[\.\- ][0-9]{2}[\.\- ][0-9]{2}))*)'
     _dot = r'\.'
-    _ext = r'(?P<ext>[a-zA-Z0-9]{3,4})$'
+    _ext = r'(?<![a-zA-Z0-9])(?P<ext>[a-zA-Z0-9]{2,4})$'
     regex = tokens.format_map(
         {
             '_site': _site,

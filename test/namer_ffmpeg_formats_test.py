@@ -1,0 +1,178 @@
+"""
+Tests stream info and container conversion for formats other than mp4.
+"""
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from loguru import logger
+
+from namer.ffmpeg import FFMpeg, _parse_ffprobe_output
+from test import utils
+
+
+def _make_video(target: Path, *codec_args: str, audio_tracks: int = 1) -> Path:
+    inputs = ['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25:duration=2']
+    maps = ['-map', '0']
+    for track in range(audio_tracks):
+        inputs += ['-f', 'lavfi', '-i', f'sine=frequency={440 * (track + 1)}:duration=2']
+        maps += ['-map', str(track + 1)]
+    subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', *inputs, *maps, *codec_args, str(target)], check=True)
+    return target
+
+
+class FFProbeParsingTest(unittest.TestCase):
+    """
+    ffprobe output differs by container: values may be missing or 'N/A'.
+    """
+
+    def test_missing_and_unknown_values(self):
+        results = _parse_ffprobe_output(
+            {
+                'streams': [
+                    {'index': 0, 'codec_type': 'video', 'width': 640, 'height': 360, 'avg_frame_rate': '0/0', 'bit_rate': 'N/A'},
+                    {'index': 1, 'codec_type': 'audio', 'codec_name': 'mp3', 'duration': '12.5'},
+                    {'index': 2, 'codec_type': 'data'},
+                ],
+                'format': {'size': '1000'},
+            }
+        )
+        self.assertIsNotNone(results)
+        if results:
+            video = results.get_default_video_stream()
+            self.assertIsNotNone(video)
+            if video:
+                self.assertEqual(video.codec_name, 'unknown')
+                self.assertEqual(video.bit_rate, -1)
+                self.assertIsNone(video.avg_frame_rate)
+            self.assertEqual(results.get_resolution(), 360)
+            self.assertEqual(len(results.get_all_streams()), 2)
+            self.assertEqual(results.get_format().bit_rate, -1)
+            self.assertEqual(results.get_format().size, 1000)
+            # the format had no duration: the longest stream's is used
+            self.assertEqual(results.get_format().duration, 12.5)
+
+    def test_no_default_disposition_falls_back_to_first_stream(self):
+        not_default = {'default': 0, 'attached_pic': 0}
+        results = _parse_ffprobe_output(
+            {
+                'streams': [
+                    {'index': 0, 'codec_type': 'video', 'codec_name': 'mjpeg', 'height': 600, 'disposition': {'default': 0, 'attached_pic': 1}},
+                    {'index': 1, 'codec_type': 'video', 'codec_name': 'mpeg4', 'height': 480, 'disposition': not_default},
+                    {'index': 2, 'codec_type': 'audio', 'codec_name': 'mp3', 'disposition': not_default},
+                ],
+                'format': {'duration': '5'},
+            }
+        )
+        self.assertIsNotNone(results)
+        if results:
+            self.assertEqual(results.get_resolution(), 480)
+            audio = results.get_default_audio_stream()
+            self.assertIsNotNone(audio)
+            if audio:
+                self.assertEqual(audio.codec_name, 'mp3')
+
+    def test_audio_stream_position_counts_audio_streams_only(self):
+        disposition = {'default': 0, 'attached_pic': 0}
+        results = _parse_ffprobe_output(
+            {
+                'streams': [
+                    {'index': 0, 'codec_type': 'video', 'codec_name': 'h264', 'disposition': {'default': 1, 'attached_pic': 0}},
+                    {'index': 1, 'codec_type': 'video', 'codec_name': 'png', 'disposition': {'default': 0, 'attached_pic': 1}},
+                    {'index': 2, 'codec_type': 'audio', 'codec_name': 'aac', 'tags': {'language': 'ger'}, 'disposition': {'default': 1, 'attached_pic': 0}},
+                    {'index': 3, 'codec_type': 'audio', 'codec_name': 'aac', 'tags': {'language': 'eng'}, 'disposition': disposition},
+                ],
+            }
+        )
+        self.assertIsNotNone(results)
+        if results:
+            eng = results.get_audio_stream('eng')
+            self.assertIsNotNone(eng)
+            if eng:
+                # its global index - 1 would be 2, but ffmpeg's a:N counts audio streams only
+                self.assertEqual(results.get_audio_stream_position(eng), 1)
+
+
+class FFMpegFormatsTest(unittest.TestCase):
+    """
+    Real files in containers that mark no default stream or can not hold every codec.
+    """
+
+    def __init__(self, method_name='runTest'):
+        super().__init__(method_name)
+
+        if not utils.is_debugging():
+            logger.remove()
+
+    def test_resolution_of_containers_without_default_streams(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            for name, codec_args in (
+                ('clip.avi', ['-c:v', 'mpeg4', '-c:a', 'libmp3lame']),
+                ('clip.ts', ['-c:v', 'libx264', '-c:a', 'aac']),
+                ('clip.mpg', ['-c:v', 'mpeg2video', '-c:a', 'mp2']),
+            ):
+                with self.subTest(name):
+                    file = _make_video(Path(tmpdir) / name, *codec_args)
+                    results = FFMpeg().ffprobe(file)
+                    self.assertIsNotNone(results)
+                    if results:
+                        self.assertEqual(results.get_resolution(), 240)
+                        self.assertIsNotNone(results.get_default_audio_stream())
+
+    def test_first_audio_stream_can_become_default(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            file = _make_video(
+                Path(tmpdir) / 'clip.mp4',
+                '-c:v', 'libx264', '-c:a', 'aac',
+                '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=ger',
+                '-disposition:a:0', '0', '-disposition:a:1', 'default',
+                audio_tracks=2,
+            )  # fmt: skip
+            ffmpeg = FFMpeg()
+            self.assertEqual(ffmpeg.get_audio_stream_for_lang(file, 'eng'), 0)
+            self.assertTrue(ffmpeg.update_audio_stream_if_needed(file, 'eng'))
+            self.assertEqual(ffmpeg.get_audio_stream_for_lang(file, 'eng'), -1)
+            results = ffmpeg.ffprobe(file)
+            self.assertIsNotNone(results)
+            if results:
+                default = results.get_default_audio_stream()
+                self.assertIsNotNone(default)
+                if default:
+                    self.assertEqual(default.tags_language, 'eng')
+            self.assertEqual([path.name for path in Path(tmpdir).iterdir()], ['clip.mp4'])
+
+    def test_convert_keeps_all_audio_streams(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            source = _make_video(Path(tmpdir) / 'clip.mkv', '-c:v', 'libx264', '-c:a', 'aac', audio_tracks=2)
+            output = Path(tmpdir) / 'clip.mp4'
+            self.assertTrue(FFMpeg().convert(source, output))
+            self.assertFalse(source.exists())
+            results = FFMpeg().ffprobe(output)
+            self.assertIsNotNone(results)
+            if results:
+                self.assertEqual(len([stream for stream in results.get_all_streams() if stream.is_audio()]), 2)
+
+    def test_convert_codecs_mp4_can_not_hold(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            source = _make_video(Path(tmpdir) / 'clip.flv', '-c:v', 'flv1', '-c:a', 'libmp3lame', '-ar', '44100')
+            output = Path(tmpdir) / 'clip.mp4'
+            self.assertTrue(FFMpeg().convert(source, output))
+            results = FFMpeg().ffprobe(output)
+            self.assertIsNotNone(results)
+            if results:
+                self.assertEqual(results.get_resolution(), 240)
+
+    def test_convert_never_overwrites(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            source = _make_video(Path(tmpdir) / 'clip.mkv', '-c:v', 'libx264', '-c:a', 'aac')
+            output = Path(tmpdir) / 'clip.mp4'
+            output.write_bytes(b'other movie')
+            self.assertFalse(FFMpeg().convert(source, output))
+            self.assertTrue(source.exists())
+            self.assertEqual(output.read_bytes(), b'other movie')
+
+
+if __name__ == '__main__':
+    unittest.main()

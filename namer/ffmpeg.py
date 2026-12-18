@@ -7,7 +7,6 @@ See:  https://iso639-3.sil.org/code_tables/639/data/ for language codes.
 """
 
 import re
-import shutil
 import string
 import subprocess
 from contextlib import suppress
@@ -16,7 +15,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from random import choices
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import ffmpeg
 import orjson
@@ -29,15 +28,15 @@ from namer.videophash.videophashstash import StashVideoPerceptualHash
 
 @dataclass(init=False, repr=False, eq=True, order=False, unsafe_hash=True, frozen=False)
 class FFProbeStream:
-    index: int  # stream number
-    codec_name: str  # "mp3", "h264", "hvec", "png"
-    codec_type: str  # "audio" or "video"
-    disposition_default: bool  # default stream of this type
-    disposition_attached_pic: bool  # is the "video" stream an attached picture.
-    duration: float  # seconds
-    bit_rate: int  # bitrate of the track
+    index: int = -1  # stream number
+    codec_name: str = 'unknown'  # "mp3", "h264", "hvec", "png"
+    codec_type: str = ''  # "audio" or "video"
+    disposition_default: bool = False  # default stream of this type
+    disposition_attached_pic: bool = False  # is the "video" stream an attached picture.
+    duration: float = -1  # seconds
+    bit_rate: int = -1  # bitrate of the track
     # audio
-    tags_language: Optional[str]  # 3 letters representing language of track (only matters for audio)
+    tags_language: Optional[str] = None  # 3 letters representing language of track (only matters for audio)
     # video only
     width: Optional[int] = None
     height: Optional[int] = None  # 720 1080 2160
@@ -65,15 +64,18 @@ class FFProbeStream:
         return self.codec_type == 'audio'
 
     def is_video(self) -> bool:
-        return self.codec_type == 'video' and (not self.disposition_attached_pic or self.disposition_attached_pic is False)
+        return self.codec_type == 'video' and not self.disposition_attached_pic
 
 
 @dataclass(init=False, repr=False, eq=True, order=False, unsafe_hash=True, frozen=False)
 class FFProbeFormat:
-    duration: float
-    size: int
-    bit_rate: int
+    duration: float = -1
+    size: int = -1
+    bit_rate: int = -1
     tags: Dict[str, str]
+
+    def __init__(self):
+        self.tags = {}
 
 
 @dataclass(init=False, repr=False, eq=True, order=False, unsafe_hash=True, frozen=False)
@@ -86,18 +88,23 @@ class FFProbeResults:
         self.__format = probe_format
 
     def get_default_video_stream(self) -> Optional[FFProbeStream]:
-        for result in self.__results:
-            if result.is_video() and result.disposition_default:
-                return result
-
-        return None
+        """
+        The stream marked default, else the first video stream: avi, mpeg-ts, flv, wmv and many mkv mark no stream
+        as default, and their resolution and codec used to be unknown.
+        """
+        videos = [result for result in self.__results if result.is_video()]
+        return next((video for video in videos if video.disposition_default), videos[0] if videos else None)
 
     def get_default_audio_stream(self) -> Optional[FFProbeStream]:
-        for result in self.__results:
-            if result.is_audio() and result.disposition_default:
-                return result
+        audios = [result for result in self.__results if result.is_audio()]
+        return next((audio for audio in audios if audio.disposition_default), audios[0] if audios else None)
 
-        return None
+    def get_audio_stream_position(self, stream: FFProbeStream) -> int:
+        """
+        Position of the stream among the audio streams, as ffmpeg's 'a:N' stream specifiers count them.
+        """
+        audios = [result for result in self.__results if result.is_audio()]
+        return audios.index(stream) if stream in audios else -1
 
     def get_audio_stream(self, language_code: str) -> Optional[FFProbeStream]:
         for result in self.__results:
@@ -120,6 +127,93 @@ class FFProbeResults:
         return None
 
 
+# containers of the mp4 family: they take text subtitles only as mov_text, and no attachments or data streams
+_MP4_FAMILY = {'.mp4', '.m4v', '.mov', '.3gp'}
+
+
+def _convert_attempts(output: Path) -> List[List[str]]:
+    if output.suffix.lower() in _MP4_FAMILY:
+        return [
+            ['-map', '0', '-map', '-0:d', '-map', '-0:t', '-c', 'copy', '-c:s', 'mov_text'],
+            ['-map', '0:v', '-map', '0:a?', '-c', 'copy'],
+            ['-map', '0:V', '-map', '0:a?', '-c:v', 'copy', '-c:a', 'aac'],
+            # the container can not hold the video codec (flv1, vp6, wmv, msmpeg4, ...): re-encode, slow but it plays
+            ['-map', '0:V', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
+        ]
+
+    return [
+        ['-map', '0', '-c', 'copy'],
+        ['-map', '0:v', '-map', '0:a?', '-map', '0:s?', '-c', 'copy'],
+        ['-map', '0:V', '-map', '0:a?', '-c', 'copy'],
+    ]
+
+
+def _temp_file_beside(file: Path) -> Path:
+    random = ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
+    return file.parent / f'{file.stem}_{random}{file.suffix}'
+
+
+def _to_int(value: Any, default: int = -1) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_float(value: Any, default: float = -1) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _frame_rate(value: Any) -> Optional[float]:
+    numer, _, denom = str(value or '').partition('/')
+    numer_value, denom_value = _to_float(numer, 0), _to_float(denom or 1, 0)
+    return numer_value / denom_value if numer_value and denom_value else None
+
+
+def _parse_ffprobe_output(ffprobe_out: Dict) -> Optional[FFProbeResults]:
+    """
+    ffprobe leaves out any value it does not know (or writes 'N/A'), depending on container and codec.
+    """
+    streams = [stream for stream in ffprobe_out.get('streams', []) if stream.get('codec_type') in ('video', 'audio')]
+    if not streams:
+        return None
+
+    output: List[FFProbeStream] = []
+    for stream in streams:
+        ff_stream = FFProbeStream()
+        ff_stream.bit_rate = _to_int(stream.get('bit_rate'))
+        ff_stream.codec_name = stream.get('codec_name') or 'unknown'
+        ff_stream.codec_type = stream['codec_type']
+        ff_stream.index = _to_int(stream.get('index'))
+        ff_stream.duration = _to_float(stream.get('duration'))
+        ff_stream.height = _to_int(stream.get('height'))
+        ff_stream.width = _to_int(stream.get('width'))
+        ff_stream.tags_language = (stream.get('tags') or {}).get('language')
+
+        disposition = stream.get('disposition') or {}
+        ff_stream.disposition_attached_pic = disposition.get('attached_pic') == 1
+        ff_stream.disposition_default = disposition.get('default') == 1
+        ff_stream.avg_frame_rate = _frame_rate(stream.get('avg_frame_rate'))
+
+        output.append(ff_stream)
+
+    probe_format = FFProbeFormat()
+    format_out = ffprobe_out.get('format') or {}
+    probe_format.bit_rate = _to_int(format_out.get('bit_rate'))
+    probe_format.duration = _to_float(format_out.get('duration'))
+    probe_format.size = _to_int(format_out.get('size'))
+    probe_format.tags = format_out.get('tags') or {}
+
+    if probe_format.duration <= 0:
+        # some containers (mkv from some muxers, raw streams) only know the duration of their streams
+        probe_format.duration = max((stream.duration for stream in output), default=-1)
+
+    return FFProbeResults(output, probe_format)
+
+
 class FFMpeg:
     __local_dir: Optional[Path] = None
     __ffmpeg_cmd: str = 'ffmpeg'
@@ -135,11 +229,11 @@ class FFMpeg:
 
             self.__local_dir = phash_path
             versions = self.__ffmpeg_version(phash_path)
-            if not versions['ffmpeg'] and not versions['ffprobe']:
+            if not versions['ffmpeg'] or not versions['ffprobe']:
                 StashVideoPerceptualHash().install_ffmpeg()
 
             versions = self.__ffmpeg_version(phash_path)
-            if not versions['ffmpeg'] and not versions['ffprobe']:
+            if not versions['ffmpeg'] or not versions['ffprobe']:
                 raise ValidationError(f'could not find ffmpeg/ffprobe on path, or in tools dir: {self.__local_dir}')
 
             self.__ffmpeg_cmd = str(phash_path / 'ffmpeg')
@@ -167,59 +261,22 @@ class FFMpeg:
         if not ffprobe_out:
             return None
 
-        streams = [stream for stream in ffprobe_out['streams'] if stream['codec_type'] in ('video', 'audio')]
-        if not streams:
-            return None
-
-        output: List[FFProbeStream] = []
-        for stream in streams:
-            ff_stream = FFProbeStream()
-            ff_stream.bit_rate = int(stream['bit_rate']) if 'bit_rate' in stream else -1
-            ff_stream.codec_name = stream['codec_name']
-            ff_stream.codec_type = stream['codec_type']
-            ff_stream.index = int(stream['index'])
-            ff_stream.duration = float(stream['duration']) if 'duration' in stream else -1
-
-            ff_stream.height = int(stream['height']) if 'height' in stream else -1
-            ff_stream.width = int(stream['width']) if 'width' in stream else -1
-            ff_stream.tags_language = stream['tags']['language'] if 'tags' in stream and 'language' in stream['tags'] else None
-
-            if 'disposition' in stream:
-                ff_stream.disposition_attached_pic = stream['disposition']['attached_pic'] == 1
-                ff_stream.disposition_default = stream['disposition']['default'] == 1
-
-            if 'avg_frame_rate' in stream:
-                numer, denom = stream['avg_frame_rate'].split('/', 2)
-                numer, denom = int(numer), int(denom)
-                if numer != 0 and denom != 0:
-                    ff_stream.avg_frame_rate = numer / denom
-
-            output.append(ff_stream)
-
-        probe_format = FFProbeFormat()
-        if 'format' in ffprobe_out:
-            probe_format.bit_rate = int(ffprobe_out['format']['bit_rate'])
-            probe_format.duration = float(ffprobe_out['format']['duration'])
-            probe_format.size = int(ffprobe_out['format']['size'])
-            probe_format.tags = ffprobe_out['format']['tags'] if 'tags' in ffprobe_out['format'] else {}
-
-        return FFProbeResults(output, probe_format)
+        return _parse_ffprobe_output(ffprobe_out)
 
     def get_audio_stream_for_lang(self, file: Path, language: str) -> int:
         """
-        given a mp4 input file and a desired language will return the stream position of that language in the mp4.
-        if the language is None, or the stream is not found, or the desired stream is the only default stream, None is returned.
-        See: https://iso639-3.sil.org/code_tables/639/data/
+        given a mp4 input file and a desired language will return the position of that language among the file's
+        audio streams (ffmpeg's 'a:N'). See: https://iso639-3.sil.org/code_tables/639/data/
 
-        Returns -1 if stream can not be determined
+        Returns -1 if the stream can not be found or is already the default one.
         """
 
         stream_index = -1
         probe = self.ffprobe(file)
         if probe:
             stream = probe.get_audio_stream(language)
-            if stream:
-                stream_index = stream.index - 1 if not stream.disposition_default else -1
+            if stream and not stream.disposition_default:
+                stream_index = probe.get_audio_stream_position(stream)
 
         return stream_index
 
@@ -230,73 +287,78 @@ class FFMpeg:
         Copies, and potentially updates the default audio stream of a video file.
         """
 
-        random = ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
-        temp_filename = f'{mp4_file.stem}_{random}' + mp4_file.suffix
-        work_file = mp4_file.parent / temp_filename
+        stream = self.get_audio_stream_for_lang(mp4_file, language) if language else -1
+        if stream < 0:
+            return True
 
-        stream = self.get_audio_stream_for_lang(mp4_file, language) if language else None
-        if stream and stream >= 0:
-            # fmt: off
-            process = (
-                ffmpeg
-                .input(mp4_file)
-                .output(str(work_file), **{
-                    'map': 0,  # copy all stream
-                    'disposition:a': 'none',  # mark all audio streams as not default
-                    f'disposition:a:{stream}': 'default',  # mark this audio stream as default
-                    'c': 'copy'  # don't re-encode anything.
-                })
-                .run_async(quiet=True, cmd=self.__ffmpeg_cmd)
-            )
-
-            stdout, stderr = process.communicate()
-            stdout, stderr = (stdout.decode('UTF-8') if isinstance(stdout, bytes) else stdout), (stderr.decode('UTF-8') if isinstance(stderr, bytes) else stderr)
-            success = process.returncode == 0
-            if not success:
-                logger.warning("Could not update audio stream for {}", mp4_file)
-                if stderr:
-                    logger.error(stderr)
-            else:
-                logger.warning("Return code: {}", process.returncode)
-                mp4_file.unlink()
-                shutil.move(work_file, mp4_file)
-
-            return success
-
-        return True
-
-    def attempt_fix_corrupt(self, mp4_file: Path) -> bool:
-        random = ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
-        temp_filename = f'{mp4_file.stem}_{random}' + mp4_file.suffix
-        work_file = mp4_file.parent / temp_filename
-        success = self.convert(mp4_file, work_file)
-        if success:
-            shutil.move(work_file, mp4_file)
-        return success
-
-    def convert(self, mp4_file: Path, output: Path) -> bool:
-        """
-        Attempt to fix corrupt mp4 files.
-        """
-        logger.info('Attempt to fix damaged mp4 file: {}', mp4_file)
+        work_file = _temp_file_beside(mp4_file)
         # fmt: off
-        process = (
-            ffmpeg
-            .input(mp4_file)
-            .output(str(output), c='copy')
-            .overwrite_output()
-            .run_async(quiet=True, cmd=self.__ffmpeg_cmd)
-        )
-        stdout, stderr = process.communicate()
-        stdout, stderr = (stdout.decode('UTF-8') if isinstance(stdout, bytes) else stdout), (stderr.decode('UTF-8') if isinstance(stderr, bytes) else stderr)
-        success = process.returncode == 0
-        if not success:
-            logger.warning("Could not convert/clean {} to {}", mp4_file, output)
+        args = [
+            '-i', str(mp4_file),
+            '-map', '0',  # copy all streams
+            '-c', 'copy',  # don't re-encode anything.
+            '-disposition:a', '0',  # mark all audio streams as not default
+            f'-disposition:a:{stream}', 'default',  # mark this audio stream as default
+            str(work_file),
+        ]
+        # fmt: on
+        success, stderr = self._run_ffmpeg(args)
+        if success:
+            work_file.replace(mp4_file)
+        else:
+            work_file.unlink(missing_ok=True)
+            logger.warning('Could not update audio stream for {}', mp4_file)
             if stderr:
                 logger.error(stderr)
-        else:
-            mp4_file.unlink()
+
         return success
+
+    def attempt_fix_corrupt(self, mp4_file: Path) -> bool:
+        work_file = _temp_file_beside(mp4_file)
+        logger.info('Attempt to fix damaged file: {}', mp4_file)
+        success = self.convert(mp4_file, work_file)
+        if success:
+            work_file.replace(mp4_file)
+        return success
+
+    def convert(self, source: Path, output: Path) -> bool:
+        """
+        Copy the streams of source into the container given by output's extension, without re-encoding the video,
+        and delete source if that worked. Tries to keep every stream first, then drops what the container can not
+        take (subtitles, data, attachments), and at last converts the audio to aac. Never overwrites an existing output.
+        """
+        if output.exists():
+            logger.warning('Will not convert {}, {} exists already', source, output)
+            return False
+
+        stderr = ''
+        for attempt in _convert_attempts(output):
+            if 'libx264' in attempt:
+                logger.warning('{} can not be copied into {}, re-encoding the video, this takes a while', source, output.suffix)
+            # +genpts: avi, flv and raw mpeg streams often lack timestamps, mp4 and mkv need them
+            args = ['-fflags', '+genpts', '-i', str(source), *attempt, str(output)]
+            success, stderr = self._run_ffmpeg(args)
+            if success and output.is_file() and output.stat().st_size > 0:
+                source.unlink()
+                return True
+
+            output.unlink(missing_ok=True)
+            logger.debug('ffmpeg {} failed for {}: {}', ' '.join(attempt), source, stderr)
+
+        logger.warning('Could not convert/clean {} to {}', source, output)
+        if stderr:
+            logger.error(stderr)
+
+        return False
+
+    def _run_ffmpeg(self, args: List[str]) -> Tuple[bool, str]:
+        cmd = [self.__ffmpeg_cmd, '-nostdin', '-hide_banner', '-loglevel', 'error', *args]
+        try:
+            process = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+        except OSError as error:
+            return False, str(error)
+
+        return process.returncode == 0, process.stderr.decode('UTF-8', errors='replace').strip()
 
     def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False) -> Image.Image:
         input_args = {}
