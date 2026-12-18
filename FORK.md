@@ -34,6 +34,12 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   Files given the same target name used to overwrite each other.
 - When the duplicate already in the destination is better, the new file is deleted and no longer tagged afterwards
   (that failed with `FileNotFoundError`).
+- **The wrong duplicate was deleted:** with `preserve_duplicates = False` the copies were ranked by exact duration
+  first, so a 1080p copy a few milliseconds longer beat a 2160p one, which was then deleted; mkv/webm copies had no
+  duration at all and always lost. Durations within 2 s now count as equal (resolution, then codec decide), and the
+  container's duration stands in for a missing stream duration.
+- **Cast in the mp4 tags:** names, studio and url went unescaped into the iTunMOVI plist; an `&` (`Tom & Jerry`, any
+  url with a query) made it invalid and players showed no cast.
 - **Clean stop on SIGTERM:** upstream ignored SIGTERM, so `docker stop` killed namer after its grace period whatever it
   was writing (videos cut off while tagging). The fork finishes the file being processed and leaves the queue in the
   work dir; a file still being copied in stays in the watch dir. Use a long `stop_grace_period` (e.g. `15m`).
@@ -50,6 +56,32 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   files are queued.
 - A truncated log no longer breaks the failed page.
 
+## Video formats
+
+- **Resolution and codecs of avi, mpeg-ts, mpg, flv and wmv** were never found: namer only looked at streams marked
+  default, which these containers do not mark. Now the default stream, else the first one (cover images excluded),
+  so `{resolution}` in names, the hd tag and the duplicate choice work for them too.
+- **ffprobe output is read defensively:** a missing or `N/A` value (bit rate, duration, codec of an unknown stream,
+  disposition) no longer throws the whole probe away; a file without a format duration takes its longest stream's.
+- **Container conversion (`convert_container_to`)** compared `.mkv` with `mkv` and ran ffmpeg for every file, also
+  for those already in the container; it now ignores case and a leading dot, never overwrites a file of the target
+  name, keeps every audio track (only the first was kept), converts text subtitles to mov_text for mp4, drops what an
+  mp4 cannot hold, converts unsupported audio to aac, and re-encodes the video (x264) only when mp4 cannot hold its
+  codec (flv1, wmv, msmpeg4 ...). Missing timestamps (avi, flv, mpeg) are generated. The same goes for the repair of
+  damaged mp4 files before tagging, which also dropped every audio track but the first.
+- **Default audio language:** when the wanted language was the first audio track, it was never made the default
+  (position 0 counted as "not found"), and the position was taken from the global stream index, which is wrong as soon
+  as a cover image or subtitle comes first. A failed rewrite no longer leaves its temp file behind.
+- **Tagging of m4v** files (same container as mp4).
+- **Two-letter extensions** (`.ts`) parse; a literal `.` in a `name_parser` template no longer eats a letter of the
+  extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf.
+- **Video player:** files are probed; mp4/webm with codecs browsers cannot decode (xvid, mpeg2 ...) are no longer
+  served raw, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
+  mpeg4 part 2). Cover images, subtitles and data streams no longer break the remux; browser-ready audio is copied
+  instead of re-encoded; aac from mpeg-ts gets `aac_adtstoasc` (the stream was empty before).
+- **phash:** a movie where one of the screenshots fails gets no phash (and may still match by name) instead of
+  going to the failed dir with an exception.
+
 ## Performance
 
 - **Watch dir polling** every `watch_poll_seconds` (new, default 10, in `[watchdog]`) instead of every second; one scan
@@ -60,6 +92,12 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   (upstream decoded every jsonpickle log on each load and its `lru_cache` never hit), and the failed dir is read once in
   the background at start: 3–4 s per load with about 2,500 failed files, instead of 134 s cold and 17 s warm.
 - `make_command` checks for a movie before parsing the name (the logs in the failed dir were parsed for nothing).
+- **Site names** (parent and network of every search result, up to 25 per search, each a rate limited request) are
+  kept per process; the requests cache forgot them after 10 minutes.
+- **The poster** is downloaded once per movie instead of twice (mp4 tags and the poster file); the last 8 images are
+  kept in memory.
+- **Downloads** go straight to disk in 1 MiB steps (1 KiB before, and a whole trailer was held in memory), through a
+  `.part` file, so an interrupted download no longer counts as done.
 
 ## Web UI
 
