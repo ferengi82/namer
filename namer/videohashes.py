@@ -28,4 +28,7 @@ def main(args_list: List[str]):
         logger.add(sys.stdout, format=config.console_format, level=level, diagnose=config.diagnose_errors)
 
     file_hash = calculate_phash(args.file.resolve(), config)
+    if not file_hash:
+        sys.exit(f'No hash, not a readable movie: {args.file}')
+
     print(file_hash.to_dict())

@@ -96,6 +96,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   - The failed and queue pages no longer break when a file is moved or deleted while they are built.
   - A phash search for a movie without a readable picture finds nothing. It showed any scenes of ThePornDB.
   - Deleting a movie in a folder deletes its log too, not the one of a movie with the same name outside of it.
+  - The column "Completed" stays empty for a movie without a log, it showed 1970.
+- **Hash command:** `namer hash` of an unreadable movie says so and ends with 1, instead of a traceback.
+- **Name templates:** `{all_performer-sites}` gives the names on the site, as `{performer-sites}` does, not the usual ones.
 - **Configuration:** watchdog dirs may start with the same letters (`/media/watch` and `/media/watch_done`), and a
   dangling link in the work dir does not stop the start.
 - **Site names** (parent, network) are kept for 30 days, they were asked for again after every start: up to 10 s per
