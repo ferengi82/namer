@@ -419,14 +419,11 @@ def is_relative_to(potential_sub: Optional[Path], potential_parent: Optional[Pat
 
 
 def is_interesting_movie(path: Optional[Path], config: NamerConfig) -> bool:
-    if not path:
+    # the name first: folders hold thousands of pictures, and the disk has to be asked for the rest
+    if not path or path.suffix.lower()[1:] not in config.target_extensions:
         return False
 
-    exists = path.exists()
-    suffix = path.suffix.lower()[1:] in config.target_extensions
-    size = path.stat().st_size / (1024 * 1024) >= config.min_file_size if path.is_file() else False
-
-    return exists and size and suffix
+    return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size
 
 
 def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:

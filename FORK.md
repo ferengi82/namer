@@ -158,6 +158,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 
 ## Performance
 
+- **Start with packs in the watch dir:** each folder with several movies is judged once, not for each of its movies, and
+  pictures are told by their name alone: 59 packs with 1,300 movies and 15,000 pictures took 31 s, now 6 s.
 - **Waiting for other files** (`extra_sleep_time`, with `del_other_files`): movies that arrive together wait together.
   Before, each waited its 30 seconds after the one before it, 56 movies for 28 minutes. A stop no longer waits for it.
 - **Watch dir polling** every `watch_poll_seconds` (new, default 10, in `[watchdog]`) instead of every second; one scan

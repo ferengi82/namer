@@ -328,18 +328,23 @@ class MovieEventHandler(PatternMatchingEventHandler):
         self.prepare_file_for_processing(path)
 
     @logger.catch
-    def prepare_file_for_processing(self, path: Path):
+    def prepare_file_for_processing(self, path: Path) -> Optional[Path]:
+        """
+        Moves the movie (with its directory) to the work dir and queues it. Returns the directory if that is a pack, which stays.
+        """
         command = make_command_relative_to(input_dir=path, relative_to=self.__namer_config.watch_dir, config=self.__namer_config)
         if command and is_pack(command.target_directory, self.__namer_config):
             # every file of a pack sends events: say it once per directory, not for each of them (hundreds a day)
             if command.target_directory not in self.__packs_reported:
                 self.__packs_reported.add(command.target_directory)
                 logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
-            return
+            return command.target_directory
 
         working_command = move_command_files(command, self.__namer_config.work_dir)
         if working_command is not None:
             self.__enqueue_work_fn(working_command)
+
+        return None
 
 
 class MovieWatcher:
@@ -492,6 +497,8 @@ class MovieWatcher:
             for file in self.__namer_config.watch_dir.rglob('**/*.*'):
                 files.append(file)
 
+        # to judge a pack takes a look at all of its files: once is enough, not for each movie in it
+        packs = set()
         for file in files:
             try:
                 file = file.resolve()
@@ -500,9 +507,13 @@ class MovieWatcher:
                     logger.error('file should be in watch dir {}', file)
                     continue
 
-                relative_path = str(file.relative_to(self.__namer_config.watch_dir))
+                relative = file.relative_to(self.__namer_config.watch_dir)
+                if self.__namer_config.watch_dir / relative.parts[0] in packs:
+                    continue
+
+                relative_path = str(relative)
                 if not self.__namer_config.ignored_dir_regex.search(relative_path) and is_interesting_movie(file, self.__namer_config) and done_copying(file):
-                    self.__event_handler.prepare_file_for_processing(file)
+                    packs.add(self.__event_handler.prepare_file_for_processing(file))
             except OSError as error:
                 logger.warning('Could not take up {}: {}', file, error)
 

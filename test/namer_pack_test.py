@@ -2,17 +2,21 @@
 Folders with several movies: namer handles a folder as one scene, so all movies but one would be lost.
 """
 
+import os
 import shutil
+import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 from loguru import logger
 
 from namer import namer as namer_module
-from namer.command import is_pack, make_command
+from namer.command import is_interesting_movie, is_pack, make_command
 from namer.namer import process_file
-from namer.watchdog import create_watcher, retry_failed
+from namer.watchdog import MovieWatcher, create_watcher, retry_failed
 from test import utils
 from test.utils import Wait, environment, new_ea, sample_config
 
@@ -128,6 +132,48 @@ class PackTest(unittest.TestCase):
     def test_several_movies_beside_samples_make_a_pack(self):
         with environment(pack_config()) as (temp_dir, _tpdb, config):
             self.assertTrue(is_pack(sized_files(temp_dir / 'dir', {'a.mp4': 2000, 'b.mp4': 100, 'Sample/a.mp4': 60}), config))
+
+
+class StartWithPacksTest(unittest.TestCase):
+    """At the start every file in the watch dir is looked at: 59 packs with 1,300 movies took namer-usenet two minutes"""
+
+    def setUp(self):
+        # pylint: disable=consider-using-with
+        tmpdir = tempfile.TemporaryDirectory(prefix='test')
+        self.addCleanup(tmpdir.cleanup)
+        self.dir = Path(tmpdir.name).resolve()
+        self.config = sample_config()
+        self.config.min_file_size = 0
+        self.config.web = False
+        for name in ('watch', 'work', 'failed', 'dest'):
+            (self.dir / name).mkdir()
+            setattr(self.config, f'{name}_dir', self.dir / name)
+
+    def _movie(self, *parts: str):
+        movie = self.dir.joinpath('watch', *parts)
+        movie.parent.mkdir(parents=True, exist_ok=True)
+        movie.write_bytes(b'0' * 1000)
+        os.utime(movie, (time.time() - 3600,) * 2)
+
+    def test_each_pack_is_judged_once(self):
+        for number in range(6):
+            self._movie('Some.PACK', 'part', f'movie{number}.mp4')
+        self._movie('Site.22.01.01.Title', 'title.mp4')
+        self._movie('Site.22.01.02.Other.mp4')
+        taken, judged = [], []
+        watcher = MovieWatcher(self.config)
+        with mock.patch('namer.watchdog.handle', lambda command: taken.append(command.input_file.name)), mock.patch('namer.watchdog.is_pack', side_effect=lambda directory, config: judged.append(directory) or is_pack(directory, config)):
+            watcher.start()
+            watcher.stop()
+        self.assertEqual(sorted(taken), ['Site.22.01.01.Title', 'Site.22.01.02.Other.mp4'])
+        self.assertEqual(judged.count(self.dir / 'watch' / 'Some.PACK'), 1)
+        self.assertEqual(len(list((self.dir / 'watch' / 'Some.PACK' / 'part').iterdir())), 6)
+
+    def test_other_files_are_told_by_their_name(self):
+        picture = mock.Mock(suffix='.JPG')
+        self.assertFalse(is_interesting_movie(picture, self.config))
+        picture.exists.assert_not_called()
+        picture.stat.assert_not_called()
 
 
 if __name__ == '__main__':
