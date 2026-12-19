@@ -280,21 +280,25 @@ def greater_than(seq1: Sequence, seq2: Sequence) -> bool:
 
 
 def selected_best_movie(movies: List[str], config: NamerConfig) -> Optional[Path]:
-    # This could use a lot of work.
-    if movies:
-        selected = Path(movies[0])
-        selected_values = extract_relevant_attributes(config.ffmpeg.ffprobe(selected), config)
-        for current_movie_str in movies:
-            current_movie = Path(current_movie_str)
-            current_values = extract_relevant_attributes(config.ffmpeg.ffprobe(current_movie), config)
-            if current_values[1] <= config.max_desired_resolutions or config.max_desired_resolutions == -1:  # noqa: SIM102
-                if better_movie(current_values, selected_values):
-                    selected_values = current_values
-                    selected = current_movie
+    """
+    The copy to keep, the others get deleted. Those above max_desired_resolutions only count if there is no other one
+    that is readable and as long: a damaged or cut off copy must not replace a whole movie for being small enough.
+    """
+    if not movies:
+        return None
 
-        return selected
+    copies = [(Path(movie), extract_relevant_attributes(config.ffmpeg.ffprobe(Path(movie)), config)) for movie in movies]
+    if config.max_desired_resolutions != -1:
+        longest = max(values[0] for _, values in copies)
+        fitting = [copy for copy in copies if 0 < copy[1][1] <= config.max_desired_resolutions and copy[1][0] >= longest - DURATION_TOLERANCE_SECONDS]
+        copies = fitting or copies
 
-    return None
+    selected, selected_values = copies[0]
+    for current, current_values in copies[1:]:
+        if better_movie(current_values, selected_values):
+            selected, selected_values = current, current_values
+
+    return selected
 
 
 def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> Command:

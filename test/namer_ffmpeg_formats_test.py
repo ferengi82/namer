@@ -234,9 +234,12 @@ class FFMpegFormatsTest(unittest.TestCase):
 
     def test_container_is_the_one_of_the_extension(self):
         """
-        ffmpeg is told the container, it must be the one it chooses by the extension.
+        ffmpeg is told the container, it must be the one it chooses by the extension. Only its choice for m4v takes no hevc.
         """
+        self.assertEqual(_MUXERS['.m4v'], 'mp4')
         for extension, muxer in _MUXERS.items():
+            if extension == '.m4v':
+                continue
             with self.subTest(extension):
                 about = subprocess.run(['ffmpeg', '-hide_banner', '-h', f'muxer={muxer}'], capture_output=True, text=True, check=True).stdout
                 found = re.search(r'Common extensions: (.+)\.', about)

@@ -4,6 +4,7 @@ allowing the metadata to be written in to video files (currently only mp4's),
 or used in renaming the video file.
 """
 
+import re
 from pathlib import Path
 from typing import Any, List, Optional
 from xml.dom.minidom import Document, Element, parseString
@@ -12,6 +13,17 @@ from namer.command import set_permissions
 from namer.comparison_results import LookedUpFileInfo, Performer
 from namer.configuration import NamerConfig
 from namer.videophash import PerceptualHash
+
+
+# not allowed in xml, not even escaped: a single one makes the whole file unreadable
+_NOT_IN_XML = re.compile('[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]')
+
+
+def xml_text(text: Any) -> str:
+    """
+    Texts of ThePornDB are copied from web pages, control characters are among them now and then.
+    """
+    return _NOT_IN_XML.sub('', str(text))
 
 
 def get_childnode(node: Element, name: str) -> Element:
@@ -35,9 +47,8 @@ def parse_movie_xml_file(xml_file: Path) -> LookedUpFileInfo:
     """
     Parse an Emby/Jellyfin xml file and creates a LookedUpFileInfo from the data.
     """
-    content = xml_file.read_text(encoding='UTF-8')
-
-    movie: Any = parseString(bytes(content, encoding='UTF-8'))
+    # the file itself names its encoding, if that is not utf-8
+    movie: Any = parseString(xml_file.read_bytes())
     info = LookedUpFileInfo()
     info.name = get_childnode_text(movie, 'title')
     info.site = get_childnode_text(movie, 'studio')
@@ -63,9 +74,10 @@ def parse_movie_xml_file(xml_file: Path) -> LookedUpFileInfo:
     if theporndbid:
         info.uuid = theporndbid
 
-    info.tags = []
-    for genre in get_all_childnode_text(movie, 'genre'):
-        info.tags.append(str(genre))
+    info.source_url = get_childnode_text(movie, 'sourceid')
+
+    # written as tags if enable_metadataapi_genres is off, the only genre is default_genre then
+    info.tags = get_all_childnode_text(movie, 'tag') or get_all_childnode_text(movie, 'genre')
 
     info.original_parsed_filename = None
     info.original_query = None
@@ -79,7 +91,7 @@ def add_sub_element(doc: Document, parent: Element, name: str, text: Optional[st
     parent.appendChild(sub_element)
 
     if text:
-        txt_node = doc.createTextNode(text)
+        txt_node = doc.createTextNode(xml_text(text))
         sub_element.appendChild(txt_node)
 
     return sub_element
@@ -90,7 +102,7 @@ def add_all_sub_element(doc: Document, parent: Element, name: str, text_list: Li
         for text in text_list:
             sub_element = doc.createElement(name)
             parent.appendChild(sub_element)
-            txt_node = doc.createTextNode(text)
+            txt_node = doc.createTextNode(xml_text(text))
             sub_element.appendChild(txt_node)
 
 
@@ -122,8 +134,8 @@ def write_movie_xml_file(info: LookedUpFileInfo, config: NamerConfig, trailer: O
         add_sub_element(doc, root, 'genre', config.default_genre)
 
     add_sub_element(doc, root, 'studio', info.site)
-    add_sub_element(doc, root, 'theporndbid', str(info.uuid))
-    add_sub_element(doc, root, 'theporndbguid', str(info.guid))
+    add_sub_element(doc, root, 'theporndbid', str(info.uuid) if info.uuid else None)
+    add_sub_element(doc, root, 'theporndbguid', str(info.guid) if info.guid else None)
     add_sub_element(doc, root, 'phoenixadultid')
     add_sub_element(doc, root, 'phoenixadulturlid')
 

@@ -57,6 +57,17 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - The web server starts before the startup queueing, so the container is not "unhealthy" while thousands of waiting
   files are queued.
 - A truncated log no longer breaks the failed page.
+- **`max_desired_resolutions` depended on the order of the copies:** a copy above the limit was kept if it was the first
+  one looked at, and the one within the limit deleted. Now the limit holds in any order, but a damaged or cut off copy
+  never replaces a whole one.
+- **Incomplete scenes of ThePornDB** (no site, a new type, empty lists): one of them made the whole search fail, and the
+  movie with it. It is left out now, the other results are used.
+- **One movie no longer ends a `-m` run:** an exception (a damaged movie, or with `-i` a release's text file named like the
+  movie) left all the movies after it unprocessed. Such `.nfo` files are now skipped with a warning, and xml files in
+  another encoding than utf-8 are read.
+- **Control characters in texts of ThePornDB** made the written `.nfo`, and the cast in the mp4 tags, unreadable as a
+  whole; they are left out. Reading an `.nfo` written by namer keeps its tags and source url, unknown ids stay empty
+  (they were written as `None`).
 
 ## Video formats
 
@@ -75,6 +86,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   (position 0 counted as "not found"), and the position was taken from the global stream index, which is wrong as soon
   as a cover image or subtitle comes first. A failed rewrite no longer leaves its temp file behind.
 - **Tagging of m4v** files (same container as mp4).
+- **hevc and av1 in m4v:** ffmpeg's choice for `.m4v` takes neither, so converting to m4v re-encoded the movie to h264,
+  and its default audio track could not be set. It is written as the mp4 it is.
+- **Timecode tracks** of editing software can not be copied by ffmpeg: the default audio language of such an mp4 was
+  never set. ffmpeg now writes the track anew.
 - **Two-letter extensions** (`.ts`) parse; a literal `.` in a `name_parser` template no longer eats a letter of the
   extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf,
   f4v, vob, rm, rmvb, 3g2, qt, mk3d, ogm, mpe, m2t, tp, trp, mxf, wtv, dv.

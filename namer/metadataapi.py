@@ -408,7 +408,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
     # this gets written in to the metadata of a video and effects file hashes.
     file_info.look_up_site_id = data_id
 
-    for json_performer in data['performers']:
+    for json_performer in data['performers'] or []:
         if not json_performer['name']:
             continue
 
@@ -442,7 +442,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
 
     tags = []
     if 'tags' in data:
-        for tag in data['tags']:
+        for tag in data['tags'] or []:
             if tag['name'] not in tags:
                 tags.append(tag['name'])
 
@@ -450,7 +450,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
 
     hashes = []
     if 'hashes' in data:
-        for item in data['hashes']:
+        for item in data['hashes'] or []:
             scene_hash = SceneHash(item['hash'], item['type'], item['duration'])
             hashes.append(scene_hash)
 
@@ -460,7 +460,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
         file_info.is_collected = data['is_collected']
 
     if data['site']['parent_id'] and data['site']['parent_id'] != data['site']['id']:
-        if 'parent' in data['site']:
+        if data['site'].get('parent'):
             parent_name = data['site']['parent']['name']
         else:
             parent_name = get_site_name(data['site']['parent_id'], config)
@@ -468,7 +468,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
         file_info.parent = parent_name
 
     if data['site']['network_id'] and data['site']['network_id'] != data['site']['id']:
-        if 'network' in data['site']:
+        if data['site'].get('network'):
             network_name = data['site']['network']['name']
         else:
             network_name = get_site_name(data['site']['network_id'], config)
@@ -483,7 +483,12 @@ def __metadataapi_response_to_data(json_object: dict, url: str, json_response: s
     if 'data' in json_object:
         if isinstance(json_object['data'], list):
             for data in json_object['data']:
-                found_file_info = __json_to_fileinfo(data, url, json_response, name_parts, config)
+                try:
+                    found_file_info = __json_to_fileinfo(data, url, json_response, name_parts, config)
+                except (KeyError, TypeError, AttributeError) as error:
+                    # no site, or of a type not known here: the other results are still good
+                    logger.warning('Unusable result of {}: {!r}', url, error)
+                    continue
                 file_infos.append(found_file_info)
         else:
             found_file_info: LookedUpFileInfo = __json_to_fileinfo(json_object['data'], url, json_response, name_parts, config)

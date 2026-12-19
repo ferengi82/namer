@@ -19,6 +19,7 @@ from mutagen.mp4 import MP4, Atoms, MP4Cover, MP4StreamInfoError
 from namer.comparison_results import LookedUpFileInfo
 from namer.configuration import NamerConfig
 from namer.ffmpeg import FFMpeg, FFProbeResults, part_of
+from namer.moviexml import xml_text
 from namer.unfinished import writing
 
 
@@ -319,7 +320,7 @@ def update_mp4_file(mp4: Path, looked_up: LookedUpFileInfo, poster: Optional[Pat
 
 
 def _xml(value: Any) -> str:
-    return escape(str(value)) if value is not None else ''
+    return escape(xml_text(value)) if value is not None else ''
 
 
 def add_poster(poster, video):

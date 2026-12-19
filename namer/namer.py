@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from random import choices
 from typing import List, Optional, Tuple
+from xml.parsers.expat import ExpatError
 
 import orjson
 from loguru import logger
@@ -105,7 +106,10 @@ def dir_with_sub_dirs_to_process(dir_to_scan: Path, config: NamerConfig, infos: 
             if fullpath_file.is_dir() or fullpath_file.suffix.lower()[1:] in config.target_extensions:
                 command = make_command(fullpath_file, config, nfo=infos, inplace=True)
                 if command is not None:
-                    process_file(command)
+                    try:
+                        process_file(command)
+                    except Exception as error:  # the others can still be processed
+                        logger.exception('Could not process {}: {}', fullpath_file, error)
 
 
 def tag_in_place(video: Optional[Path], config: NamerConfig, new_metadata: LookedUpFileInfo, ffprobe_results: Optional[FFProbeResults]):
@@ -135,8 +139,17 @@ def get_local_metadata_if_requested(video_file: Path) -> Optional[LookedUpFileIn
     an Emby/Jellyfin style movie xml file.
     """
     nfo_file = video_file.parent / (video_file.stem + '.nfo')
-    if nfo_file.is_file() and nfo_file.exists():
-        return parse_movie_xml_file(nfo_file)
+    if nfo_file.is_file():
+        try:
+            info = parse_movie_xml_file(nfo_file)
+        except (ExpatError, ValueError, LookupError) as error:
+            # releases often bring a text file of that name
+            logger.warning('Not a movie xml file: {}: {}', nfo_file, error)
+            return None
+
+        if info.name:
+            return info
+        logger.warning('No title in {}', nfo_file)
 
     return None
 
@@ -195,7 +208,7 @@ def process_file(command: Command) -> Optional[Command]:
             if new_metadata is not None:
                 new_metadata.original_parsed_filename = command.parsed_file
             else:
-                logger.error('Could not process files: {}\nIn the file\'s name should start with a site, a date and end with an extension', command.input_file)
+                logger.error('Could not process {}: no usable .nfo file beside it', command.target_movie_file)
         # elif new_metadata is None and command.stashdb_id is not None and command.ff_probe_results is not None:
         #    phash = VideoPerceptualHash().get_phash(command.target_movie_file)
         #    todo use phash

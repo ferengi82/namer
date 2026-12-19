@@ -210,9 +210,10 @@ def _has_disk_error(stderr: str) -> bool:
     return any(line.rstrip().endswith(f': {message}') for line in stderr.splitlines() for message in _READ_ERRORS + _WRITE_ERRORS)
 
 
-# ffmpeg chooses the container by the extension, with PART_SUFFIX it has to be told
+# ffmpeg chooses the container by the extension, with PART_SUFFIX it has to be told. For m4v it would choose ipod, which
+# takes neither hevc nor av1: such a movie was re-encoded for it. It is the same container as mp4.
 _MUXERS = {
-    '.mp4': 'mp4', '.m4v': 'ipod', '.mov': 'mov', '.3gp': '3gp', '.mkv': 'matroska', '.webm': 'webm',
+    '.mp4': 'mp4', '.m4v': 'mp4', '.mov': 'mov', '.3gp': '3gp', '.mkv': 'matroska', '.webm': 'webm',
     '.avi': 'avi', '.ts': 'mpegts', '.flv': 'flv', '.wmv': 'asf', '.mpg': 'mpeg', '.ogv': 'ogv',
 }  # fmt: skip
 
@@ -397,23 +398,30 @@ class FFMpeg:
             return True
 
         work_file, container = _part_file(_temp_file_beside(mp4_file))
-        # fmt: off
-        args = [
-            '-i', str(mp4_file),
-            '-map', '0',  # copy all streams
-            '-c', 'copy',  # don't re-encode anything.
-            '-disposition:a', '0',  # mark all audio streams as not default
-            f'-disposition:a:{stream}', 'default',  # mark this audio stream as default
-            *container,
-            str(work_file),
-        ]
-        # fmt: on
+        success, stderr = False, ''
         with writing(work_file):
-            success, stderr = self._run_ffmpeg(args)
-            if success:
-                work_file.replace(mp4_file)
-            else:
+            # all streams, else without those of data: ffmpeg can not copy the timecode track of editing software. It
+            # writes a new one, and chapters as well, from what it knows of the movie.
+            for streams in (['-map', '0'], ['-map', '0', '-map', '-0:d']):
+                # fmt: off
+                args = [
+                    '-i', str(mp4_file),
+                    *streams,
+                    '-c', 'copy',  # don't re-encode anything.
+                    '-disposition:a', '0',  # mark all audio streams as not default
+                    f'-disposition:a:{stream}', 'default',  # mark this audio stream as default
+                    *container,
+                    str(work_file),
+                ]
+                # fmt: on
+                success, stderr = self._run_ffmpeg(args)
+                if success:
+                    work_file.replace(mp4_file)
+                    break
+
                 work_file.unlink(missing_ok=True)
+                if _has_disk_error(stderr):
+                    break
 
         if not success:
             logger.warning('Could not update audio stream for {}', mp4_file)
@@ -474,8 +482,9 @@ class FFMpeg:
             return False, str(error)
 
         stderr = process.stderr.decode('UTF-8', errors='replace').strip()
-        # after a read error ffmpeg finishes the file with what it got so far and returns 0: that must not replace the movie
-        return process.returncode == 0 and not _has_disk_error(stderr), stderr
+        # after a read error ffmpeg finishes the file with what it got so far and returns 0: that must not replace the movie.
+        # Nor must what was there before: ffmpeg leaves an existing file alone, and returns 0 as well
+        return process.returncode == 0 and not _has_disk_error(stderr) and 'already exists. Exiting' not in stderr, stderr
 
     def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False) -> Image.Image:
         input_args = {}

@@ -3,6 +3,7 @@ Which of several copies of one scene is kept (the others are deleted with preser
 """
 
 import unittest
+from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +42,26 @@ class BestMovieTest(unittest.TestCase):
         with patch.object(type(config.ffmpeg), 'ffprobe', side_effect=lambda file: probes[file.name]):
             self.assertEqual(selected_best_movie(['hd.mp4', 'uhd.mkv'], config), Path('uhd.mkv'))
             self.assertEqual(selected_best_movie(['uhd.mkv', 'hd.mp4'], config), Path('uhd.mkv'))
+
+    def test_resolution_limit_in_any_order(self):
+        config = sample_config()
+        probes = {'uhd.mp4': _probe(2160, 'hevc'), 'hd.mp4': _probe(1080, 'h264'), 'sd.mp4': _probe(480, 'h264')}
+        with patch.object(type(config.ffmpeg), 'ffprobe', side_effect=lambda file: probes[file.name]):
+            # too large ones stay only if there is nothing else
+            for limit, best in ((-1, 'uhd.mp4'), (2160, 'uhd.mp4'), (1080, 'hd.mp4'), (720, 'sd.mp4'), (360, 'uhd.mp4')):
+                config.max_desired_resolutions = limit
+                for movies in permutations(probes):
+                    with self.subTest(limit=limit, movies=movies):
+                        self.assertEqual(selected_best_movie(list(movies), config), Path(best))
+
+    def test_small_enough_but_not_whole(self):
+        config = sample_config()
+        config.max_desired_resolutions = 1080
+        probes = {'whole.mp4': _probe(2160, 'hevc'), 'cut.mp4': _probe(1080, 'h264', format_duration='20'), 'damaged.mp4': None}
+        with patch.object(type(config.ffmpeg), 'ffprobe', side_effect=lambda file: probes[file.name]):
+            for movies in permutations(probes):
+                with self.subTest(movies=movies):
+                    self.assertEqual(selected_best_movie(list(movies), config), Path('whole.mp4'))
 
 
 if __name__ == '__main__':
