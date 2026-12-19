@@ -1,5 +1,6 @@
 import contextlib
 import os
+import subprocess
 import unittest
 import warnings
 from platform import system
@@ -7,8 +8,11 @@ from platform import system
 import requests
 from loguru import logger
 from selenium.webdriver import Chrome, ChromeOptions, Edge, EdgeOptions, Safari
+from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.safari.service import Service as SafariService
+from selenium.webdriver.support import expected_conditions
+from selenium.webdriver.support.wait import WebDriverWait
 
 from namer.configuration import NamerConfig
 from namer.watchdog import create_watcher
@@ -160,6 +164,43 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
                 .select()  # returns to failed page
                 .assert_has_no_files()
             )
+
+    def test_player_seeks_in_converted_videos(self):
+        """
+        A mkv is converted while it plays, the browser can not seek in it: the player's own bar starts it again from there.
+        """
+        config = sample_config()
+        config.web = True
+        config.web_root = '/namer'
+        config.host = '127.0.0.1'
+        config.port = 0
+        config.min_file_size = 0
+        config.target_extensions = ['mp4', 'mkv']
+        with make_test_context(config) as (_temp_dir, _watcher, browser, _mock_tpdb):
+            # fmt: off
+            subprocess.run([
+                'ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25:duration=60',
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', str(config.failed_dir / 'Site.22.01.01.Name.mkv'),
+            ], check=True)
+            # fmt: on
+            browser.refresh()
+            wait = WebDriverWait(browser, 20)
+            wait.until(expected_conditions.element_to_be_clickable((By.CSS_SELECTOR, '#filesResult .play'))).click()
+            wait.until(expected_conditions.visibility_of_element_located((By.ID, 'videoPlayerSeek')))
+            self.assertTrue(browser.find_element(By.ID, 'videoPlayerSeekTime').text.endswith('/ 00:01:00'))
+            browser.execute_script("""
+                const bar = document.getElementById('videoPlayerSeekBar')
+                bar.value = 30
+                bar.dispatchEvent(new Event('input'))
+                bar.dispatchEvent(new Event('change'))
+            """)
+            video = browser.find_element(By.ID, 'videoPlayerEl')
+            self.assertIn('&t=30', video.get_attribute('src'))
+            # it plays on from there, and the bar counts from there
+            wait.until(lambda driver: driver.execute_script('return arguments[0].readyState >= 2 && arguments[0].currentTime > 0.5', video))
+            self.assertRegex(browser.find_element(By.ID, 'videoPlayerSeekTime').text, r'^00:00:3\d / 00:01:00$')
+            browser.find_element(By.ID, 'videoPlayerClose').click()
+            self.assertFalse(browser.find_element(By.ID, 'videoPlayerSeek').is_displayed())
 
     def test_parrot(self):
         with ParrotWebServer() as parrot:

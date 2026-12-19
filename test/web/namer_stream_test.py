@@ -125,6 +125,17 @@ class StreamBlueprintTests(unittest.TestCase):
             self.assertEqual(resp.mimetype, 'video/mp4')
             popen_mock.assert_not_called()
 
+    def test_head_tells_the_duration_only_for_converted_videos(self):
+        stream = FFProbeStream()
+        stream.codec_type, stream.codec_name = 'video', 'h264'
+        probe_format = FFProbeFormat()
+        probe_format.duration = 61.5
+        self._write_fake('clip.mkv')
+        self._write_fake('clip.mp4')
+        with patch.object(self.config.ffmpeg, 'ffprobe', return_value=FFProbeResults([stream], probe_format)):
+            self.assertEqual(self.client.head('/api/v1/stream?file=clip.mkv').headers['X-Video-Duration'], '61.500')
+            self.assertNotIn('X-Video-Duration', self.client.head('/api/v1/stream?file=clip.mp4').headers)
+
     def test_stream_transcode_invokes_ffmpeg_with_expected_args(self):
         self._write_fake('clip.mkv', size=2048)
 
@@ -209,6 +220,21 @@ class StreamCodecChoiceTests(unittest.TestCase):
         self.assertEqual(args[args.index('-c:v') + 1], 'libx264')
         self.assertEqual(args[args.index('-c:a') + 1], 'aac')
         self.assertNotIn('aac_adtstoasc', args)
+
+    def test_h264_browsers_can_not_decode_is_reencoded(self):
+        for pix_fmt, playable in (('yuv420p', True), ('yuvj420p', True), (None, True), ('yuv420p10le', False), ('yuv422p', False), ('yuv444p', False)):
+            with self.subTest(pix_fmt):
+                probe = self._probe('h264', 'aac')
+                probe.get_all_streams()[0].pix_fmt = pix_fmt
+                args = _codec_args(probe)
+                self.assertEqual(args[args.index('-c:v') + 1], 'copy' if playable else 'libx264')
+                self.assertEqual(_plays_natively('.mp4', probe), playable)
+
+    def test_10_bit_hevc_is_copied(self):
+        probe = self._probe('hevc', 'aac')
+        probe.get_all_streams()[0].pix_fmt = 'yuv420p10le'
+        args = _codec_args(probe)
+        self.assertEqual(args[args.index('-c:v') + 1], 'copy')
 
     def test_native_container_with_foreign_codec_is_not_native(self):
         self.assertTrue(_plays_natively('.mp4', self._probe('h264', 'aac')))

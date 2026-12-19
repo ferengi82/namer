@@ -6,17 +6,21 @@ Natively playable formats are served via ``send_file`` with HTTP Range support,
 everything else is remuxed to fragmented MP4 via an ``ffmpeg`` subprocess pipe.
 """
 
+import math
 import mimetypes
 import subprocess
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Iterator, List, Optional, Set
 
 from flask import Blueprint, Response, abort, request, send_file, stream_with_context
 from loguru import logger
 
 from namer.configuration import NamerConfig
-from namer.ffmpeg import FFProbeResults
+from namer.ffmpeg import FFProbeResults, FFProbeStream
 
+
+# only answers for streams made by ffmpeg carry it: seconds of the whole movie
+DURATION_HEADER = 'X-Video-Duration'
 
 _NATIVE_BROWSER_EXTS = {'.mp4', '.m4v', '.webm'}
 
@@ -24,6 +28,15 @@ _NATIVE_BROWSER_EXTS = {'.mp4', '.m4v', '.webm'}
 _BROWSER_VIDEO_CODECS = {'h264', 'hevc', 'av1', 'vp9', 'vp8'}
 _BROWSER_AUDIO_CODECS = {'aac', 'mp3', 'opus'}
 _WEBM_CODECS = {'vp8', 'vp9', 'av1', 'opus', 'vorbis'}
+# browsers decode h264 only as 8 bit 4:2:0 (High 10, 4:2:2 and 4:4:4 stay black)
+_H264_BROWSER_PIX_FMTS = {'yuv420p', 'yuvj420p'}
+
+
+def _browser_decodes(stream: Optional[FFProbeStream], codecs: Set[str]) -> bool:
+    if stream is None or stream.codec_name not in codecs:
+        return False
+
+    return stream.codec_name != 'h264' or not stream.pix_fmt or stream.pix_fmt in _H264_BROWSER_PIX_FMTS
 
 
 def _codec_args(probe: Optional[FFProbeResults]) -> List[str]:
@@ -34,7 +47,7 @@ def _codec_args(probe: Optional[FFProbeResults]) -> List[str]:
     audio = probe.get_default_audio_stream() if probe else None
 
     args = ['-map', '0:V:0?', '-map', '0:a:0?', '-sn', '-dn']
-    if video is None or video.codec_name in _BROWSER_VIDEO_CODECS:
+    if video is None or _browser_decodes(video, _BROWSER_VIDEO_CODECS):
         args += ['-c:v', 'copy']
     else:
         args += ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p']
@@ -59,7 +72,7 @@ def _plays_natively(suffix: str, probe: Optional[FFProbeResults]) -> bool:
 
     allowed = _WEBM_CODECS if suffix == '.webm' else _BROWSER_VIDEO_CODECS | _BROWSER_AUDIO_CODECS
     streams = [stream for stream in (probe.get_default_video_stream(), probe.get_default_audio_stream()) if stream]
-    return all(stream.codec_name in allowed for stream in streams)
+    return all(_browser_decodes(stream, allowed) for stream in streams)
 
 
 def _resolve_requested_file(file_param: str, config: NamerConfig) -> Path:
@@ -174,18 +187,26 @@ def get_routes(config: NamerConfig) -> Blueprint:
         if allowed_exts and suffix not in allowed_exts and not native_container:
             abort(415)
 
+        if probe is None and config.ffmpeg:
+            probe = config.ffmpeg.ffprobe(requested)
+
         # HEAD: answer without launching ffmpeg. Omitting Content-Length
         # makes Safari fall back to progressive download.
         if request.method == 'HEAD':
-            return Response(status=200, mimetype='video/mp4')
+            response = Response(status=200, mimetype='video/mp4')
+            duration = probe.get_format().duration if probe else 0
+            if duration > 0:
+                # the browser can not seek in a live stream: the player asks for it again with t=<seconds>
+                response.headers[DURATION_HEADER] = f'{duration:.3f}'
+            return response
 
         try:
             start_seconds = float(request.args.get('t', default=0.0, type=float) or 0.0)
         except (TypeError, ValueError):
             start_seconds = 0.0
 
-        if probe is None and config.ffmpeg:
-            probe = config.ffmpeg.ffprobe(requested)
+        if not math.isfinite(start_seconds):
+            start_seconds = 0.0
 
         ffmpeg_cmd = config.ffmpeg.get_ffmpeg_cmd() if config.ffmpeg else 'ffmpeg'
         generator = _iter_ffmpeg_output(ffmpeg_cmd, requested, start_seconds, probe)

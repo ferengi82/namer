@@ -45,6 +45,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   work dir; a file still being copied in stays in the watch dir. Use a long `stop_grace_period` (e.g. `15m`).
 - **Leftovers in the work dir** go back to the watch dir at start. Upstream refused to start (exit 255, restart loop)
   while the work dir held files.
+- **Windows:** namer did not start there any more, since the shared rate limit imports `fcntl`. Without file locks
+  `rate_limit_file` now falls back to counting alone.
 - **An exception while processing** left the file in the work dir until the next restart; it now goes to the failed
   dir and is retried with the others.
 - **Retry is robust:** it deleted every log and then stopped at the first file that could not move. It now lists the
@@ -67,7 +69,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   for those already in the container; it now ignores case and a leading dot, never overwrites a file of the target
   name, keeps every audio track (only the first was kept), converts text subtitles to mov_text for mp4, drops what an
   mp4 cannot hold, converts unsupported audio to aac, and re-encodes the video (x264) only when mp4 cannot hold its
-  codec (flv1, wmv, msmpeg4 ...). Missing timestamps (avi, flv, mpeg) are generated. The same goes for the repair of
+  codec (flv1, wmv, msmpeg4 ...). Other targets re-encode as a last step too (RealVideo to mkv; vp9/opus for webm). Missing timestamps (avi, flv, mpeg) are generated. The same goes for the repair of
   damaged mp4 files before tagging, which also dropped every audio track but the first.
 - **Default audio language:** when the wanted language was the first audio track, it was never made the default
   (position 0 counted as "not found"), and the position was taken from the global stream index, which is wrong as soon
@@ -76,7 +78,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Two-letter extensions** (`.ts`) parse; a literal `.` in a `name_parser` template no longer eats a letter of the
   extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf.
 - **Video player:** files are probed; mp4/webm with codecs browsers cannot decode (xvid, mpeg2 ...) are no longer
-  served raw, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
+  served raw, nor is h264 in 10 bit, 4:2:2 or 4:4:4, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
   mpeg4 part 2). Cover images, subtitles and data streams no longer break the remux; browser-ready audio is copied
   instead of re-encoded; aac from mpeg-ts gets `aac_adtstoasc` (the stream was empty before).
 - **phash:** a movie where one of the screenshots fails gets no phash (and may still match by name) instead of
@@ -104,6 +106,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Video player for failed files:** a new `/api/v1/stream` blueprint serves mp4/m4v/webm directly with Range support
   and remuxes other formats on the fly through ffmpeg. Paths are checked strictly (traversal, absolute paths, symlink
   escapes rejected; only `target_extensions`).
+- **Seeking in converted videos** (mkv, avi, wmv ...): the browser cannot seek in what ffmpeg converts on the fly, so
+  the player shows its own position bar for them and restarts the stream at the chosen second.
 - **Floating player window:** a draggable, resizable window instead of a Bootstrap modal, so the log and search-result
   windows stay open while a video plays; position and size are remembered.
 - **Durations** in the failed list, on result cards and in the log details (`HH:MM:SS`, from the log, ffprobe as

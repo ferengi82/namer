@@ -151,8 +151,67 @@ function openVideoPlayer (file, name) {
     errorEl.textContent = 'Video konnte nicht geladen oder abgespielt werden.'
     errorEl.classList.remove('d-none')
   }
-  videoEl.src = `./api/v1/stream?file=${encodeURIComponent(file)}`
+  const url = `./api/v1/stream?file=${encodeURIComponent(file)}`
+  videoEl.src = url
   videoEl.load()
+  setupPlayerSeek(videoEl, url)
+}
+
+// What ffmpeg converts while it plays is a live stream, the browser's own controls can not seek in it. For those the
+// server tells the duration, and seeking asks for the stream again from that second (t=).
+let seekSetup = 0
+
+function hidePlayerSeek () {
+  seekSetup++
+  document.getElementById('videoPlayerSeek').classList.add('d-none')
+  const videoEl = document.getElementById('videoPlayerEl')
+  videoEl.ontimeupdate = null
+}
+
+function setupPlayerSeek (videoEl, url) {
+  hidePlayerSeek()
+  const current = seekSetup
+  fetch(url, { method: 'HEAD' }).then(function (response) {
+    const duration = parseFloat(response.headers.get('X-Video-Duration'))
+    // another video may have been opened, or the player closed, in the meantime
+    if (current !== seekSetup || !response.ok || !(duration > 0)) {
+      return
+    }
+    const bar = document.getElementById('videoPlayerSeekBar')
+    const time = document.getElementById('videoPlayerSeekTime')
+    let offset = 0
+    let dragging = false
+    const show = function (seconds) {
+      time.textContent = `${formatSeconds(seconds)} / ${formatSeconds(duration)}`
+    }
+    const update = function () {
+      if (!dragging) {
+        const position = Math.min(offset + videoEl.currentTime, duration)
+        bar.value = position
+        show(position)
+      }
+    }
+    bar.max = Math.floor(duration)
+    bar.oninput = function () {
+      dragging = true
+      show(Number(bar.value))
+    }
+    bar.onchange = function () {
+      dragging = false
+      offset = Number(bar.value)
+      videoEl.src = `${url}&t=${offset}`
+      videoEl.load()
+      videoEl.play().catch(function () {}) // not allowed to start by itself, or the next seek came first
+    }
+    videoEl.ontimeupdate = update
+    update()
+    document.getElementById('videoPlayerSeek').classList.remove('d-none')
+  }).catch(function () {}) // no seek bar then, the video itself reports its errors
+}
+
+function formatSeconds (seconds) {
+  const whole = Math.floor(seconds)
+  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(part => String(part).padStart(2, '0')).join(':')
 }
 
 function closeVideoPlayer () {
@@ -161,6 +220,7 @@ function closeVideoPlayer () {
   videoPlayer.removeData('file')
   const videoEl = document.getElementById('videoPlayerEl')
   if (videoEl) {
+    hidePlayerSeek()
     videoEl.onerror = null
     videoEl.pause()
     videoEl.removeAttribute('src')

@@ -38,7 +38,13 @@ $gender-colours: (
     touch-action: none;
   }
 
+  // the video takes what is left: at its own height it pushed the position bar out of the panel
+  .card-body {
+    min-height: 0;
+  }
+
   video {
+    flex-basis: 0;
     min-height: 0;
     object-fit: contain;
   }
