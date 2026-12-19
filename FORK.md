@@ -57,6 +57,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - The web server starts before the startup queueing, so the container is not "unhealthy" while thousands of waiting
   files are queued.
 - A truncated log no longer breaks the failed page.
+- **Four paused videos blocked the web ui**, and the health check with it: each keeps a thread of the web server, which
+  had four. It has 32 now.
 - **`max_desired_resolutions` depended on the order of the copies:** a copy above the limit was kept if it was the first
   one looked at, and the one within the limit deleted. Now the limit holds in any order, but a damaged or cut off copy
   never replaces a whole one.

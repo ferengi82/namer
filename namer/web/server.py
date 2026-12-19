@@ -26,6 +26,11 @@ from namer.videophash import ImageHash
 from namer.web.routes import api, stream, web
 
 
+# A paused video keeps its thread until the browser goes on or closes it. With waitress' 4 threads, as many paused
+# players left none for the pages and the health check, and the container was unhealthy. An idle thread costs nothing.
+WEB_THREADS = 32
+
+
 class GenericWebServer:
     """
     A wrapper allowing shutdown of a Flask server.
@@ -67,7 +72,7 @@ class GenericWebServer:
     def __make_server(self):
         self.__app.wsgi_app = ProxyFix(self.__app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
         self.__compress.init_app(self.__app)
-        self.__server = create_server(self.__app, host=self.__host, port=self.__port, clear_untrusted_proxy_headers=True)
+        self.__server = create_server(self.__app, host=self.__host, port=self.__port, threads=WEB_THREADS, clear_untrusted_proxy_headers=True)
         self.__thread = Thread(target=self.__run, daemon=True)
 
     def __register_blueprints(self):
