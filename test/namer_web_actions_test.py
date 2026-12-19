@@ -3,9 +3,11 @@ Files that come and go, and folders, as the web interface and the configuration 
 """
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from queue import Queue
+from threading import Lock
 from unittest import mock
 
 from loguru import logger
@@ -81,6 +83,61 @@ class WebActionsTest(unittest.TestCase):
 
         with mock.patch.object(actions, 'gather_target_files_from_dir', vanishing):
             self.assertEqual([file['file'] for file in actions.get_failed_files(self.config)], ['stays.mp4'])
+
+    def test_new_files_are_probed_at_the_same_time(self):
+        """
+        One after the other took minutes for thousands of movies, and the first look at the page waited for it.
+        """
+        self.config.write_namer_failed_log = True
+        self.config.add_columns_from_log = True
+        names = [f'movie{number:02d}.mp4' for number in range(24)]
+        for name in names:
+            self.failed_movie(name)
+        lock, running, most, probed = Lock(), 0, 0, []
+
+        def slow_probe(file):
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+                probed.append(file.name)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            return None
+
+        with mock.patch.object(self.config.ffmpeg, 'ffprobe', side_effect=slow_probe):
+            order = [command.target_movie_file.name for command in actions.gather_target_files_from_dir(self.config.failed_dir, self.config)]
+            for _ in range(2):
+                self.assertEqual([file['file'] for file in actions.get_failed_files(self.config)], order)
+        self.assertGreater(most, 1)
+        self.assertLessEqual(most, 8)
+        self.assertEqual(sorted(probed), names)  # each once, the second look needs none
+
+    def test_queue_does_not_wait_for_the_failed_dir(self):
+        """
+        Queued files are in the work dir, neither their log nor their duration is asked for.
+        """
+        self.config.write_namer_failed_log = True
+        self.config.add_columns_from_log = True
+        movie = self.config.work_dir / 'movie.mp4'
+        movie.write_bytes(b'x')
+        queue: Queue = Queue()
+        queue.put(make_command(movie, self.config))
+        with mock.patch.object(actions, '_reading_new_files') as reading:
+            self.assertEqual([file['name'] for file in actions.get_queued_files(queue, self.config)], ['movie'])
+        reading.__enter__.assert_not_called()
+
+    def test_only_files_in_the_failed_dir_get_a_path(self):
+        """
+        The path is what the buttons of the page work with.
+        """
+        inside, outside = self.failed_movie('folder/inside.mp4'), self.config.watch_dir / 'outside.mp4'
+        outside.write_bytes(b'x')
+        queue: Queue = Queue()
+        for movie in (inside, outside):
+            queue.put(make_command(movie, self.config))
+        self.assertEqual([file['file'] for file in actions.get_queued_files(queue, self.config)], [str(Path('folder') / 'inside.mp4'), None])
 
     def test_queued_file_vanishes(self):
         gone, stays = self.failed_movie('gone.mp4'), self.failed_movie('stays.mp4')

@@ -48,6 +48,7 @@ export class Helpers {
         return JSON.parse(localStorage.getItem('DataTables_' + settings.sInstance))
       },
       responsive: true,
+      autoWidth: false, // measures every cell: 0.6 s of 2.6 s for 2,500 files, the columns have their widths from the classes
       fixedHeader: true,
       colReorder: {
         fixedColumnsRight: 1

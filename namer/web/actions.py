@@ -5,10 +5,12 @@ Helper functions to tie in to namer's functionality.
 import gzip
 import math
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 from queue import Queue
+from threading import Lock
 from typing import Dict, List, Optional
 
 import jsonpickle
@@ -82,20 +84,42 @@ def commands_to_file_infos(commands: List[Command], config: NamerConfig) -> List
     """
     Leaves out files moved or deleted since they were listed, one of them must not take down the whole page.
     """
-    files = []
-    for command in commands:
+    failed_root = config.failed_dir.resolve() if config.failed_dir else None
+
+    def to_file_info(command: Command) -> Optional[Dict]:
         try:
-            files.append(command_to_file_info(command, config))
+            return command_to_file_info(command, config, failed_root)
         except FileNotFoundError:
             logger.debug('No longer there: {}', command.target_movie_file)
+            return None
 
-    return files
+    if _has_new_files(commands, config):
+        # the page may be opened while the start still reads the failed dir: wait for it, rather than do it twice
+        with _reading_new_files, ThreadPoolExecutor(_READERS) as pool:
+            files = list(pool.map(to_file_info, commands))
+    else:
+        files = [to_file_info(command) for command in commands]
+
+    return [file for file in files if file]
 
 
-def command_to_file_info(command: Command, config: NamerConfig) -> Dict:
+def _has_new_files(commands: List[Command], config: NamerConfig) -> bool:
+    """Failed files whose log was not read and whose duration was not asked for yet, both take a while"""
+    if not (config.failed_dir and config.write_namer_failed_log and config.add_columns_from_log):
+        return False
+
+    movies = [command.target_movie_file for command in commands if command.target_movie_file.is_relative_to(config.failed_dir)]
+    return any(movie not in _durations and movie.parent / (movie.stem + '_namer.json.gz') not in _summaries for movie in movies)
+
+
+def command_to_file_info(command: Command, config: NamerConfig, failed_root: Optional[Path] = None) -> Dict:
     stat = command.target_movie_file.stat()
 
-    sub_path = str(command.target_movie_file.resolve().relative_to(command.config.failed_dir.resolve())) if is_relative_to(command.target_movie_file, command.config.failed_dir) else None
+    # thousands of files are asked at once: every resolve() looks at each directory of the path
+    if command.config is not config or not failed_root:
+        failed_root = command.config.failed_dir.resolve() if command.config.failed_dir else None
+    movie = command.target_movie_file.resolve()
+    sub_path = str(movie.relative_to(failed_root)) if failed_root and movie.is_relative_to(failed_root) else None
     res = {
         'file': sub_path,
         'name': command.target_directory.stem if command.parsed_dir_name and command.target_directory else command.target_movie_file.stem,
@@ -264,6 +288,8 @@ def delete_file(file_name_str: str, config: NamerConfig) -> bool:
 # namer-kink, and the lru_cache of 1,024 decoded logs below, read in the same order each time, never hit. Reading the
 # values from the JSON itself does not work for most logs (jsonpickle writes objects seen before as references), so
 # the values are kept per file instead, decoded once until the log changes.
+_READERS = 8
+_reading_new_files = Lock()
 _summaries: Dict[Path, tuple] = {}
 _durations: Dict[Path, tuple] = {}
 
