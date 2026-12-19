@@ -26,6 +26,8 @@ export class Helpers {
       Helpers.render('failedFiles', data, selector, function (selector) {
         Helpers.setTableSort(selector, tableButtons)
       })
+    }, function () {
+      Helpers.showFailure(selector)
     })
   }
 
@@ -74,10 +76,28 @@ export class Helpers {
     Helpers.request('./api/v1/render', data, function (data) {
       selector.html(data.response)
       afterRender?.(selector)
+    }, function () {
+      Helpers.showFailure(selector)
     })
   }
 
-  static request (url, data, success = null) {
+  // Takes the place of the progress bar, which would stay forever
+  static showFailure (selector) {
+    selector.html($('<div class="alert alert-danger m-2" role="alert"></div>').text('The request failed, the log of namer tells why.'))
+  }
+
+  // Above the list, the dialog the action was started from is closed already
+  static showActionError (selector, text) {
+    Helpers.hideActionError()
+    const close = $('<button type="button" class="btn-close" aria-label="Close"></button>').on('click', Helpers.hideActionError)
+    $('<div id="actionError" class="alert alert-danger alert-dismissible m-2" role="alert"></div>').text(text).append(close).insertBefore(selector)
+  }
+
+  static hideActionError () {
+    $('#actionError').remove()
+  }
+
+  static request (url, data, success = null, error = null) {
     const progressBar = $('#progressBar')
 
     $.ajax({
@@ -99,7 +119,8 @@ export class Helpers {
       data: JSON.stringify(data, null, 0),
       contentType: 'application/json',
       dataType: 'json',
-      success
+      success,
+      error
     })
   }
 

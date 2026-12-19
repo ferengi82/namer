@@ -58,6 +58,8 @@ searchButton.on('click', function () {
     Helpers.render('searchResults', data, resultForm, function (selector) {
       Helpers.initTooltips(selector)
     })
+  }, function () {
+    Helpers.showFailure(resultForm)
   })
 })
 
@@ -78,6 +80,8 @@ phashButton.on('click', function () {
     Helpers.render('searchResults', data, resultForm, function (selector) {
       Helpers.initTooltips(selector)
     })
+  }, function () {
+    Helpers.showFailure(resultForm)
   })
 })
 
@@ -112,6 +116,8 @@ filesResult.on('click', '.log', function () {
     Helpers.render('logFile', data, logForm, function (selector) {
       Helpers.initTooltips(selector)
     })
+  }, function () {
+    Helpers.showFailure(logForm)
   })
 })
 
@@ -375,10 +381,7 @@ deleteButton.on('click', function () {
     file: deleteFile.data('file')
   }
 
-  Helpers.request('./api/v1/delete', data, function () {
-    closeVideoPlayerFor(data.file)
-    Helpers.removeRow(modalButton)
-  })
+  takeFromList('./api/v1/delete', data, 'deleted')
 })
 
 function rename () {
@@ -387,10 +390,25 @@ function rename () {
     scene_id: $(this).data('scene-id')
   }
 
-  Helpers.request('./api/v1/rename', data, function () {
+  takeFromList('./api/v1/rename', data, 'renamed')
+}
+
+// The row goes only with its file: the server answers false if it could not move or delete it
+function takeFromList (url, data, action) {
+  const button = modalButton // another row may be opened before the answer is there
+  const failed = function () {
+    Helpers.showActionError(filesResult, `${data.file} could not be ${action}.`)
+  }
+
+  Helpers.hideActionError()
+  Helpers.request(url, data, function (done) {
+    if (!done) {
+      failed()
+      return
+    }
     closeVideoPlayerFor(data.file)
-    Helpers.removeRow(modalButton)
-  })
+    Helpers.removeRow(button)
+  }, failed)
 }
 
 Helpers.setTableSort(filesResult, tableButtons)

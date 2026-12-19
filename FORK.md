@@ -96,6 +96,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   - The failed and queue pages no longer break when a file is moved or deleted while they are built.
   - A phash search for a movie without a readable picture finds nothing. It showed any scenes of ThePornDB.
   - Deleting a movie in a folder deletes its log too, not the one of a movie with the same name outside of it.
+  - A movie that could not be deleted or renamed stays in the list, with a message. Its row went away, the file did not.
+  - A failed search, log or refresh says so, the progress bar stayed forever.
   - The column "Completed" stays empty for a movie without a log, it showed 1970.
 - **Hash command:** `namer hash` of an unreadable movie says so and ends with 1, instead of a traceback.
 - **Name templates:** `{all_performer-sites}` gives the names on the site, as `{performer-sites}` does, not the usual ones.

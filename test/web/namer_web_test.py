@@ -4,6 +4,7 @@ import subprocess
 import unittest
 import warnings
 from platform import system
+from unittest import mock
 
 import requests
 from loguru import logger
@@ -201,6 +202,84 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             self.assertRegex(browser.find_element(By.ID, 'videoPlayerSeekTime').text, r'^00:00:3\d / 00:01:00$')
             browser.find_element(By.ID, 'videoPlayerClose').click()
             self.assertFalse(browser.find_element(By.ID, 'videoPlayerSeek').is_displayed())
+
+    def test_refused_and_failed_requests_are_shown(self):
+        """
+        A file that could not be deleted or renamed stays in the list, and a failed request does not load forever.
+        """
+        config = sample_config()
+        config.web = True
+        config.web_root = '/namer'
+        config.host = '127.0.0.1'
+        config.port = 0
+        config.min_file_size = 0
+        config.allow_delete_files = True
+        config.write_namer_failed_log = True
+        api = 'namer.web.routes.api'
+        looked_up = {'uuid': 'scenes/1', 'type': 'Scene', 'name': 'Name', 'date': '2022-01-01', 'poster_url': '', 'site': 'Site', 'network': None, 'performers': [], 'duration': None}
+        scene = {'looked_up': looked_up, 'name_parts': {}, 'name': 'Name', 'name_match': 90.0, 'phash_distance': None, 'phash_duration': None, 'site_match': True, 'date_match': True}
+        with make_test_context(config) as (_temp_dir, _watcher, browser, _mock_tpdb):
+            wait = WebDriverWait(browser, 20, poll_frequency=0.05)
+
+            def idle():
+                wait.until(lambda driver: driver.execute_script("return document.readyState === 'complete' && !!window.jQuery && window.jQuery.active === 0"))
+
+            def click(selector: str):
+                wait.until(lambda driver: driver.execute_script('const e = document.querySelector(arguments[0]); e?.click(); return !!e', selector))
+
+            def files():
+                return browser.execute_script("return [...document.querySelectorAll('#filesResult .delete')].map(button => button.dataset.file).sort()")
+
+            def reload():
+                browser.refresh()
+                wait.until(lambda driver: driver.execute_script("return document.querySelectorAll('#tableButtons button').length > 0"))
+                idle()
+
+            for name in ('one.mp4', 'two.mp4'):
+                (config.failed_dir / name).write_bytes(b'x')
+
+            for answer in ({'return_value': False}, {'side_effect': OSError('read only')}):
+                with self.subTest('delete', **answer), mock.patch(f'{api}.delete_file', **answer) as delete:
+                    reload()
+                    click('.delete[data-file="one.mp4"]')
+                    click('#deleteButton')
+                    wait.until(lambda _: delete.called)
+                    idle()
+                    self.assertEqual(files(), ['one.mp4', 'two.mp4'])
+                    self.assertIn('one.mp4', browser.find_element(By.ID, 'actionError').text)
+
+            with self.subTest('rename'), mock.patch(f'{api}.get_search_results', return_value={'file': 'two.mp4', 'files': [scene]}), mock.patch(f'{api}.move_command_files', return_value=None) as move:
+                reload()
+                click('.match[data-file="two.mp4"]')
+                click('#searchForm .search')
+                click('#searchResults .rename')
+                wait.until(lambda _: move.called)
+                idle()
+                self.assertEqual(files(), ['one.mp4', 'two.mp4'])
+                self.assertIn('two.mp4', browser.find_element(By.ID, 'actionError').text)
+
+            for function, clicks, result in (
+                ('get_search_results', ('.match', '#searchForm .search'), '#searchResults .modal-body'),
+                ('get_phash_results', ('.match', '#searchForm .phash'), '#searchResults .modal-body'),
+                ('read_failed_log_file', ('.log',), '#logFile .modal-body'),
+                ('get_failed_files', ('#refreshFiles',), '#filesResult'),
+            ):
+                with self.subTest(function), mock.patch(f'{api}.{function}', side_effect=RuntimeError('broken')) as broken:
+                    reload()
+                    for selector in clicks:
+                        click(selector)
+                    wait.until(lambda _: broken.called)
+                    idle()
+                    self.assertEqual(browser.execute_script("return document.querySelectorAll(arguments[0] + ' .progress').length", result), 0)
+                    self.assertEqual(browser.execute_script("return document.querySelectorAll(arguments[0] + ' .alert-danger').length", result), 1)
+
+            with self.subTest('delete works'):
+                reload()
+                click('.delete[data-file="one.mp4"]')
+                click('#deleteButton')
+                wait.until(lambda _: files() == ['two.mp4'])
+                self.assertFalse((config.failed_dir / 'one.mp4').exists())
+                self.assertEqual(browser.find_elements(By.ID, 'actionError'), [])
 
     def test_parrot(self):
         with ParrotWebServer() as parrot:
