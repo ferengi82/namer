@@ -77,7 +77,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Tagging of m4v** files (same container as mp4).
 - **Two-letter extensions** (`.ts`) parse; a literal `.` in a `name_parser` template no longer eats a letter of the
   extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf,
-  f4v, vob, rm, rmvb.
+  f4v, vob, rm, rmvb, 3g2, qt, mk3d, ogm, mpe, m2t, tp, trp, mxf, wtv, dv.
 - **Video player:** files are probed; mp4/webm with codecs browsers cannot decode (xvid, mpeg2 ...) are no longer
   served raw, nor is h264 in 10 bit, 4:2:2 or 4:4:4, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
   mpeg4 part 2). Cover images, subtitles and data streams no longer break the remux; browser-ready audio is copied
@@ -96,6 +96,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   - The failed and queue pages no longer break when a file is moved or deleted while they are built.
   - A phash search for a movie without a readable picture finds nothing. It showed any scenes of ThePornDB.
   - Deleting a movie in a folder deletes its log too, not the one of a movie with the same name outside of it.
+  - The failed page with thousands of movies: the first look reads 8 movies at a time, not one after the other, later
+    ones take less time on the server and in the browser.
   - A movie that could not be deleted or renamed stays in the list, with a message. Its row went away, the file did not.
   - A failed search, log or refresh says so, the progress bar stayed forever.
   - The preview plays vp8 in other containers than webm, and movies with mp3 sound below 16 kHz. It stayed empty.

@@ -13,6 +13,7 @@ from flask import Flask
 from loguru import logger
 from PIL import Image
 
+from namer.command import is_interesting_movie
 from namer.ffmpeg import FFMpeg
 from namer.web.routes.stream import get_routes
 from test import utils
@@ -109,6 +110,32 @@ class BrowserFormatsTest(unittest.TestCase):
         self.assertTrue(FFMpeg().convert(movie, output))
         self.assertEqual([(stream['codec_name'], stream['codec_tag_string']) for stream in self.streams(output) if stream['codec_type'] == 'video'][0], ('hevc', 'hvc1'))
         self.assertEqual([stream['codec_name'] for stream in self.streams(output)], ['hevc', 'aac', 'mjpeg'])
+
+    def test_rare_extensions_are_found_and_converted(self):
+        config = sample_config()
+        config.min_file_size = 0
+        mpeg2, ac3 = ['-c:v', 'mpeg2video'], ['-c:a', 'ac3']
+        for extension, codecs in (
+            ('3g2', [*H264, '-c:a', 'aac']),
+            ('qt', [*H264, '-c:a', 'aac', '-f', 'mov']),
+            ('mk3d', [*H264, '-c:a', 'aac', '-f', 'matroska']),
+            ('ogm', ['-c:v', 'libtheora', '-c:a', 'libvorbis', '-f', 'ogg']),
+            ('mpe', [*mpeg2, '-c:a', 'mp2', '-f', 'mpeg']),
+            ('m2t', [*H264, '-c:a', 'aac', '-f', 'mpegts']),
+            ('tp', [*mpeg2, *ac3, '-f', 'mpegts']),
+            ('trp', [*mpeg2, *ac3, '-f', 'mpegts']),
+            ('mxf', [*mpeg2, '-c:a', 'pcm_s16le', '-ar', '48000']),
+            ('wtv', [*mpeg2, *ac3]),
+            ('dv', ['-s', '720x576', '-c:v', 'dvvideo', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2']),
+        ):
+            with self.subTest(extension):
+                movie, output = self.make(f'movie.{extension}', *codecs), self.root / f'{extension}.mp4'
+                self.assertTrue(is_interesting_movie(movie, config))
+                self.assertTrue(FFMpeg().convert(movie, output))
+                # mxf and dv carry a time code, which mp4 keeps as a track of its own
+                video, audio = [stream for stream in self.streams(output) if stream['codec_type'] != 'data']
+                self.assertGreaterEqual(int(video['nb_read_frames']), 49)
+                self.assertEqual((video['codec_type'], audio['codec_type']), ('video', 'audio'))
 
     def test_converted_h264_is_still_copied(self):
         output = self.root / 'movie.mp4'
