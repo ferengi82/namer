@@ -132,7 +132,28 @@ class CommandQueue(Queue):
     New movies before those of a retry: thousands of them, at some ten rate limited requests each, take hours.
     """
 
+    def _init(self, maxsize: int):
+        super()._init(maxsize)
+        self.__targets: Dict[int, str] = {}
+
+    def holds(self, command: Command) -> bool:
+        """
+        Whether the movie is waiting already. The paths were looked up when they were queued: to do so for all of them
+        with each new one kept namer busy for 40 minutes when 9,700 movies were retried.
+        """
+        target = command.get_command_target()
+        with self.mutex:
+            return target in self.__targets.values()
+
+    def _get(self) -> Optional[Command]:
+        item = super()._get()
+        self.__targets.pop(id(item), None)
+        return item
+
     def _put(self, item: Optional[Command]):
+        if getattr(item, 'target_movie_file', None):
+            self.__targets[id(item)] = item.get_command_target()
+
         if item is not None and not item.retried:
             first_retried = next((position for position, queued in enumerate(self.queue) if queued is None or queued.retried), None)
             if first_retried is not None:
@@ -451,10 +472,7 @@ class MovieWatcher:
         if self.__stopped:
             raise RuntimeError('Command not added to work queue, server is stopping')
 
-        queue_items = list(self.__command_queue.queue)
-        items = [item.get_command_target() for item in queue_items if item is not None]
-
-        if command.get_command_target() in items:
+        if self.__command_queue.holds(command):
             return
 
         self.__command_queue.put(command)
@@ -486,7 +504,7 @@ class MovieWatcher:
         self.__src_path = namer_config.watch_dir
         self.__event_observer = BaseObserver(NoticingEmitter, timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
         self.__webserver: Optional[NamerWebServer] = None
-        self.__command_queue: Queue = CommandQueue(maxsize=self.__namer_config.queue_limit)
+        self.__command_queue: CommandQueue = CommandQueue(maxsize=self.__namer_config.queue_limit)
         self.__worker_thread: Thread = Thread(target=self.__processing_thread, daemon=True)
         self.__event_handler = MovieEventHandler(namer_config, self.enqueue_work, self.__command_queue)
         self.__background_thread: Optional[Thread] = None

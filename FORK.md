@@ -22,6 +22,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   404 answers are cached too. When a scene has the phash, site, date and title of the movie, it is not searched by name.
 - **New movies first:** a retry queues all failed movies, at some ten requests each thousands of them take hours. New ones
   no longer wait behind them.
+- **Long queues:** for each new movie the paths of all waiting ones were looked up again, 2,000 movies took 96 seconds to
+  queue and 9,700 about 40 minutes at full load. Now they are looked up once.
 - **Timeouts on every HTTP request** (connect 10 s, read 120 s). A request that never got an answer used to hang namer
   for days.
 - `Server API error` log lines now show the HTTP status, method and URL.

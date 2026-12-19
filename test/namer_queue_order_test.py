@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from queue import Queue
+from unittest.mock import patch
 
 from namer.command import Command
-from namer.watchdog import CommandQueue, MovieEventHandler, retry_failed
+from namer.watchdog import CommandQueue, MovieEventHandler, MovieWatcher, retry_failed
 from test.utils import sample_config
 
 
@@ -29,6 +30,32 @@ class QueueOrderTest(unittest.TestCase):
         self.assertEqual(queue.qsize(), 6)
         order = [queue.get() for _ in range(6)]
         self.assertEqual([command and command.input_file.name for command in order], ['new 1', 'new 2', 'old 1', 'old 2', 'old 3', None])
+
+    def test_a_queued_movie_is_not_queued_again(self):
+        """
+        And the paths of those already waiting are not looked up for each new one: with 9,700 of them that took 40 minutes.
+        """
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            config = sample_config()
+            config.watch_dir = Path(tmpdir)
+            watcher = MovieWatcher(config)
+            queue = watcher._MovieWatcher__command_queue
+            commands = [_command(str(number)) for number in range(50)]
+            for number, command in enumerate(commands):
+                command.target_movie_file = Path(tmpdir) / f'{number}.mp4'
+            with patch.object(Command, 'get_command_target', autospec=True, side_effect=Command.get_command_target) as looked_up:
+                for command in commands:
+                    watcher.enqueue_work(command)
+            self.assertLessEqual(looked_up.call_count, 2 * len(commands))
+
+            again = _command('again')
+            again.target_movie_file = commands[7].target_movie_file
+            watcher.enqueue_work(again)
+            self.assertEqual(queue.qsize(), 50)
+            while queue.get() is not commands[7]:
+                pass
+            watcher.enqueue_work(again)  # being processed, it may be queued again
+            self.assertIs(queue.queue[-1], again)
 
     def test_retried_movies_are_known_as_such(self):
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
