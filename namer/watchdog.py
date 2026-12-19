@@ -15,8 +15,8 @@ from contextlib import suppress
 from pathlib import Path
 from platform import system
 from queue import Queue
-from threading import Event, Thread
-from typing import List, NamedTuple, Optional, Tuple
+from threading import Event, RLock, Thread
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import schedule
 from loguru import logger
@@ -261,6 +261,23 @@ def _extra_wait(file: Path, noticed: float, seconds: float) -> float:
     return max(complete + seconds - now, 0)
 
 
+class Arriving(NamedTuple):
+    movie: Path
+    files: Dict[Path, Tuple[int, float]]
+    unchanged_since: float
+
+
+def _files_of(directory: Path) -> Dict[Path, Tuple[int, float]]:
+    files = {}
+    for file in directory.rglob('*'):
+        with suppress(FileNotFoundError):
+            stat = file.lstat()
+            if not file.is_dir():
+                files[file] = (stat.st_size, stat.st_mtime)
+
+    return files
+
+
 class MovieEventHandler(PatternMatchingEventHandler):
     """
     When a new movie file is detected, this class handles the event,
@@ -276,6 +293,8 @@ class MovieEventHandler(PatternMatchingEventHandler):
         self.__enqueue_work_fn = enqueue_work_fn
         self.__command_queue = command_queue
         self.__packs_reported = set()
+        self.__arriving: Dict[Path, Arriving] = {}
+        self.__lock = RLock()
 
     @logger.catch  # an error here would end the observer thread: namer ran on, but never saw a new file again
     def on_any_event(self, event: FileSystemEvent):
@@ -332,19 +351,61 @@ class MovieEventHandler(PatternMatchingEventHandler):
         """
         Moves the movie (with its directory) to the work dir and queues it. Returns the directory if that is a pack, which stays.
         """
+        with self.__lock:  # the observer and the thread for arriving directories
+            return self.__prepare(path)
+
+    def __prepare(self, path: Path) -> Optional[Path]:
         command = make_command_relative_to(input_dir=path, relative_to=self.__namer_config.watch_dir, config=self.__namer_config)
         if command and is_pack(command.target_directory, self.__namer_config):
             # every file of a pack sends events: say it once per directory, not for each of them (hundreds a day)
             if command.target_directory not in self.__packs_reported:
                 self.__packs_reported.add(command.target_directory)
                 logger.warning('Not processed, directory holds several movies: {}', command.target_directory)
+            self.__arriving.pop(command.target_directory, None)
             return command.target_directory
+
+        if command and command.target_directory and not self.__has_arrived(command.target_directory, path):
+            return None
 
         working_command = move_command_files(command, self.__namer_config.work_dir)
         if working_command is not None:
             self.__enqueue_work_fn(working_command)
 
         return None
+
+    def __has_arrived(self, directory: Path, movie: Path) -> bool:
+        """
+        Whether nothing in the directory has changed for a while. The movie is complete, but the others of a pack may still
+        be copied in: the directory was moved away from under rsync, which could not finish them. With del_other_files
+        they would be deleted, so it has to be as long as the extra wait then.
+        """
+        seconds = max(QUIET_SECONDS, self.__namer_config.extra_sleep_time or 0) if self.__namer_config.del_other_files else QUIET_SECONDS
+        files, now = _files_of(directory), time.time()
+        before = self.__arriving.get(directory)
+        # or seen unchanged that long: the time of change may lie in the future
+        seen_unchanged = before is not None and before.files == files and time.monotonic() - before.unchanged_since >= seconds
+        if seen_unchanged or all(now - changed >= seconds for _, changed in files.values()):
+            self.__arriving.pop(directory, None)
+            return True
+
+        if before is None:
+            logger.info('Still arriving, taken up once nothing in it changes for {} seconds: {}', seconds, directory)
+        if before is None or before.files != files:
+            self.__arriving[directory] = Arriving(movie, files, time.monotonic())
+        return False
+
+    def take_up_arrived(self):
+        """
+        Looks again at the directories that were still arriving: their last file need not be a movie, so no event tells.
+        """
+        for directory, arriving in list(self.__arriving.items()):
+            if STOPPING.is_set() or 0 < self.__namer_config.queue_limit <= self.__command_queue.qsize():
+                return
+
+            if arriving.movie.is_file():
+                self.prepare_file_for_processing(arriving.movie)
+            else:
+                self.__arriving.pop(directory, None)
 
 
 class MovieWatcher:
@@ -403,6 +464,8 @@ class MovieWatcher:
         self.__worker_thread: Thread = Thread(target=self.__processing_thread, daemon=True)
         self.__event_handler = MovieEventHandler(namer_config, self.enqueue_work, self.__command_queue)
         self.__background_thread: Optional[Thread] = None
+        self.__arriving_thread: Optional[Thread] = None
+        self.__no_more_arriving = Event()
 
     def get_config(self) -> NamerConfig:
         return self.__namer_config
@@ -485,8 +548,15 @@ class MovieWatcher:
         self.__schedule()
         self.__event_observer.start()
         self.__worker_thread.start()
+        self.__arriving_thread = Thread(target=self.__take_up_arrived, daemon=True)
+        self.__arriving_thread.start()
 
         self.__take_up_existing_files()
+
+    def __take_up_arrived(self):
+        while not self.__no_more_arriving.wait(COPY_CHECK_SECONDS):
+            with logger.catch():  # an error must not end the thread
+                self.__event_handler.take_up_arrived()
 
     def __take_up_existing_files(self):
         """
@@ -569,6 +639,10 @@ class MovieWatcher:
 
             self.__event_observer.join()
             logger.debug('Observer join')
+
+            self.__no_more_arriving.set()
+            if self.__arriving_thread:
+                self.__arriving_thread.join()
 
             if self.__webserver:
                 logger.info('Webserver stop')

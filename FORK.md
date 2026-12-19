@@ -51,6 +51,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   dir and is retried with the others.
 - **Retry is robust:** it deleted every log and then stopped at the first file that could not move. It now lists the
   files first, moves each on its own and reports how many failed.
+- **Folders still being copied:** a folder was moved to the work dir as soon as its first movie was complete. rsync could
+  not finish the others of a pack then (they stay behind as `.movie.mp4.a1B2c3`), and the pack passed for a single movie,
+  whose other files `del_other_files` deletes. namer now waits until nothing in the folder changes any more, without
+  holding up other movies, and a movie rsync did not finish counts as one of a pack.
 - **Files still being copied:** `done_copying` really waits until size and mtime have been stable for 10 s (an open file
   tells nothing on Linux; half-written files were picked up).
 - One symlink pointing out of the watch dir no longer ends the scan of the files waiting at start.
@@ -58,7 +62,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   files are queued.
 - A truncated log no longer breaks the failed page.
 - **Four paused videos blocked the web ui**, and the health check with it: each keeps a thread of the web server, which
-  had four. It has 32 now.
+  had four. It has 32 now, and ends them when it is stopped.
 - **`max_desired_resolutions` depended on the order of the copies:** a copy above the limit was kept if it was the first
   one looked at, and the one within the limit deleted. Now the limit holds in any order, but a damaged or cut off copy
   never replaces a whole one.

@@ -24,6 +24,8 @@ from namer.ffmpeg import FFProbeResults, part_of
 from namer.fileinfo import FileInfo, parse_file_name
 from namer.unfinished import writing
 
+# what rsync writes to until a file is complete: '.movie.mp4.a1B2c3'
+RSYNC_PART = re.compile(r'\.(.+)\.[A-Za-z0-9]{6}')
 SAMPLE = re.compile(r'(?<![a-z0-9])sample(?![a-z0-9])', re.IGNORECASE)
 
 
@@ -430,16 +432,28 @@ def is_interesting_movie(path: Optional[Path], config: NamerConfig) -> bool:
     return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size
 
 
+def _is_unfinished_movie(path: Path, config: NamerConfig) -> bool:
+    """
+    A movie rsync is still writing or had to give up, unless the whole one is there as well.
+    """
+    found = RSYNC_PART.fullmatch(path.name)
+    if not found or Path(found[1]).suffix.lower()[1:] not in config.target_extensions or path.with_name(found[1]).exists():
+        return False
+
+    return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size
+
+
 def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:
     """
     A directory is handled as one scene: only its largest movie is named, the others are deleted or end up
     beside it. So one with more than one movie (target_extensions, at least min_file_size) must not be processed.
     A sample does not count: named so (file or folder below the directory) and at most a quarter of the largest movie.
+    A movie rsync has not finished (yet) does.
     """
     if not directory or not directory.is_dir():
         return False
 
-    sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_interesting_movie(file, config)}
+    sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_interesting_movie(file, config) or _is_unfinished_movie(file, config)}
     return len(_without_samples(sizes, directory)) > 1
 
 

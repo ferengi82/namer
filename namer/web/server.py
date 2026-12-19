@@ -138,6 +138,8 @@ class GenericWebServer:
         self.__stopping = True
         if self.__server:
             self.__server.close()
+            # waitress leaves its threads waiting for ever otherwise. One that serves a paused player ends with it
+            self.__server.task_dispatcher.shutdown(timeout=1)
 
     def get_effective_port(self) -> Optional[int]:
         return getattr(self.__server, 'effective_port', None)

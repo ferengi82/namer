@@ -5,12 +5,13 @@ A paused player stops reading, and keeps a thread of the web server until it goe
 import http.client
 import socket
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from queue import Queue
 
 from namer.web.server import NamerWebServer
-from test.utils import sample_config
+from test.utils import Wait, sample_config
 
 
 class PausedPlayerTest(unittest.TestCase):
@@ -41,6 +42,17 @@ class PausedPlayerTest(unittest.TestCase):
                 for player in players:
                     player.close()
                 server.stop()
+
+    def test_stopped_server_leaves_no_threads(self):
+        config = sample_config()
+        config.host, config.port, config.web_root = '127.0.0.1', 0, ''
+        before = set(threading.enumerate())
+        for _ in range(3):
+            server = NamerWebServer(config, Queue())
+            server.start()
+            server.stop()
+
+        Wait().seconds(10).checking(0.1).until(lambda: not set(threading.enumerate()) - before).is_true()
 
 
 if __name__ == '__main__':
