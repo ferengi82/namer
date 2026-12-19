@@ -98,6 +98,11 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   - Deleting a movie in a folder deletes its log too, not the one of a movie with the same name outside of it.
   - A movie that could not be deleted or renamed stays in the list, with a message. Its row went away, the file did not.
   - A failed search, log or refresh says so, the progress bar stayed forever.
+  - The preview plays vp8 in other containers than webm, and movies with mp3 sound below 16 kHz. It stayed empty.
+  - The preview converts hevc, av1 and vp9 for browsers that do not decode them. They played the sound to a black picture.
+    What has to be converted is at most 1080p: twice as fast for 4k, and a fifth of the data.
+  - The preview plays the default sound track. It sent the first one, and nothing at all if their codecs differ.
+  - hevc in the preview and in converted mp4 files is labeled `hvc1`: Safari, iPhones and Apple TV do not play `hev1`.
   - The column "Completed" stays empty for a movie without a log, it showed 1970.
 - **Hash command:** `namer hash` of an unreadable movie says so and ends with 1, instead of a traceback.
 - **Name templates:** `{all_performer-sites}` gives the names on the site, as `{performer-sites}` does, not the usual ones.

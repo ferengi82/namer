@@ -177,6 +177,17 @@ class StreamBlueprintTests(unittest.TestCase):
         ss_index = called_args.index('-ss')
         self.assertEqual(called_args[ss_index + 1], '12.500')
 
+    def test_stream_reencodes_what_the_browser_asks_for(self):
+        self._write_fake('clip.mp4')
+        stream = FFProbeStream()
+        stream.codec_type, stream.codec_name = 'video', 'hevc'
+        for query, native in (('', True), ('&reencode=hevc,av1', False), ('&reencode=av1', True), ('&reencode=-y,nonsense', True)):
+            with self.subTest(query), patch.object(self.config.ffmpeg, 'ffprobe', return_value=FFProbeResults([stream], FFProbeFormat())):
+                with patch('namer.web.routes.stream._iter_ffmpeg_output', return_value=iter([b'converted'])) as convert:
+                    with self.client.get(f'/api/v1/stream?file=clip.mp4{query}') as resp:
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertEqual(convert.called, not native)
+
     def test_stream_transcode_kills_ffmpeg_on_client_disconnect(self):
         self._write_fake('clip.mkv', size=1024)
 
@@ -237,6 +248,24 @@ class StreamCodecChoiceTests(unittest.TestCase):
         probe.get_all_streams()[0].pix_fmt = 'yuv420p10le'
         args = _codec_args(probe)
         self.assertEqual(args[args.index('-c:v') + 1], 'copy')
+
+    def test_codecs_the_browser_lacks_are_reencoded(self):
+        probe = self._probe('hevc', 'aac')
+        self.assertTrue(_plays_natively('.mp4', probe))
+        self.assertFalse(_plays_natively('.mp4', probe, {'hevc'}))
+        self.assertTrue(_plays_natively('.mp4', probe, {'av1'}))
+        for lacks, codec in ((set(), 'copy'), ({'av1'}, 'copy'), ({'hevc', 'av1'}, 'libx264')):
+            with self.subTest(lacks):
+                args = _codec_args(probe, lacks)
+                self.assertEqual(args[args.index('-c:v') + 1], codec)
+
+    def test_large_videos_are_reencoded_in_1080p(self):
+        for width, height, scaled in ((3840, 2160, True), (2160, 3840, True), (1920, 1080, False), (1080, 1920, False), (None, None, False), (-1, -1, False)):
+            with self.subTest(f'{width}x{height}'):
+                probe = self._probe('wmv3', 'aac')
+                probe.get_all_streams()[0].width, probe.get_all_streams()[0].height = width, height
+                args = _codec_args(probe)
+                self.assertEqual('scale=' in args[args.index('-vf') + 1], scaled)
 
     def test_native_container_with_foreign_codec_is_not_native(self):
         self.assertTrue(_plays_natively('.mp4', self._probe('h264', 'aac')))

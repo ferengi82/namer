@@ -157,10 +157,23 @@ function openVideoPlayer (file, name) {
     errorEl.textContent = 'Video konnte nicht geladen oder abgespielt werden.'
     errorEl.classList.remove('d-none')
   }
-  const url = `./api/v1/stream?file=${encodeURIComponent(file)}`
+  const lacking = lackingCodecs(videoEl)
+  const url = `./api/v1/stream?file=${encodeURIComponent(file)}${lacking.length ? `&reencode=${lacking.join(',')}` : ''}`
   videoEl.src = url
   videoEl.load()
   setupPlayerSeek(videoEl, url)
+}
+
+// Not every browser decodes these, hevc for one needs hardware support. It would play the sound to a black picture,
+// without an error, so the server is asked to convert them.
+const optionalCodecs = {
+  hevc: ['video/mp4; codecs="hvc1.1.6.L93.B0"'],
+  av1: ['video/mp4; codecs="av01.0.08M.08"'],
+  vp9: ['video/mp4; codecs="vp09.00.10.08"', 'video/webm; codecs="vp9"']
+}
+
+function lackingCodecs (videoEl) {
+  return Object.keys(optionalCodecs).filter(codec => !optionalCodecs[codec].some(type => videoEl.canPlayType(type)))
 }
 
 // What ffmpeg converts while it plays is a live stream, the browser's own controls can not seek in it. For those the

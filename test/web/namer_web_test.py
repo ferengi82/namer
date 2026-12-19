@@ -203,6 +203,40 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             browser.find_element(By.ID, 'videoPlayerClose').click()
             self.assertFalse(browser.find_element(By.ID, 'videoPlayerSeek').is_displayed())
 
+    def test_player_shows_hevc_in_every_browser(self):
+        """
+        Without support for hevc a browser plays the sound to a black picture, and reports no error.
+        """
+        config = sample_config()
+        config.web = True
+        config.web_root = '/namer'
+        config.host = '127.0.0.1'
+        config.port = 0
+        config.min_file_size = 0
+        config.target_extensions = ['mp4', 'mkv']
+        with make_test_context(config) as (_temp_dir, _watcher, browser, _mock_tpdb):
+            for name in ('one.mp4', 'two.mkv'):
+                # fmt: off
+                made = subprocess.run([
+                    'ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25:duration=5',
+                    '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p', str(config.failed_dir / name),
+                ], check=False)
+                # fmt: on
+                if made.returncode:
+                    self.skipTest('this ffmpeg can not make hevc')
+            browser.refresh()
+            wait = WebDriverWait(browser, 20)
+            for name in ('one.mp4', 'two.mkv'):
+                with self.subTest(name):
+                    wait.until(expected_conditions.element_to_be_clickable((By.CSS_SELECTOR, f'#filesResult .play[data-file="{name}"]'))).click()
+                    video = browser.find_element(By.ID, 'videoPlayerEl')
+                    supported = browser.execute_script("""return arguments[0].canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') !== ''""", video)
+                    self.assertEqual('hevc' in video.get_attribute('src').partition('&reencode=')[2], not supported)
+                    if not supported:
+                        wait.until(lambda driver, element=video: driver.execute_script('return arguments[0].readyState >= 2', element))
+                        self.assertEqual(browser.execute_script('return arguments[0].videoWidth', video), 320)
+                    browser.find_element(By.ID, 'videoPlayerClose').click()
+
     def test_refused_and_failed_requests_are_shown(self):
         """
         A file that could not be deleted or renamed stays in the list, and a failed request does not load forever.

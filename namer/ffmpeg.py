@@ -38,6 +38,7 @@ class FFProbeStream:
     duration: float = -1  # seconds
     bit_rate: int = -1  # bitrate of the track
     # audio
+    sample_rate: int = -1  # Hz
     tags_language: Optional[str] = None  # 3 letters representing language of track (only matters for audio)
     # video only
     width: Optional[int] = None
@@ -140,12 +141,22 @@ _READ_ERRORS = tuple(os.strerror(code) for code in (errno.EIO, errno.ESTALE, err
 _MP4_FAMILY = {'.mp4', '.m4v', '.mov', '.3gp'}
 
 
-def _convert_attempts(output: Path) -> List[List[str]]:
+# hevc in mp4 is labeled 'hev1' by ffmpeg, which Safari, iPhones and Apple TV do not play. Only the label differs.
+HEVC_TAG = 'hvc1'
+
+
+def _convert_attempts(output: Path, probe: Optional[FFProbeResults] = None) -> List[List[str]]:
     if output.suffix.lower() in _MP4_FAMILY:
+        videos = [stream for stream in probe.get_all_streams() if stream.codec_type == 'video'] if probe else []
+        movies = [stream for stream in videos if stream.is_video()]
+
+        def label(mapped: List[FFProbeStream]) -> List[str]:
+            return [arg for position, stream in enumerate(mapped) if stream.is_video() and stream.codec_name == 'hevc' for arg in (f'-tag:v:{position}', HEVC_TAG)]
+
         return [
-            ['-map', '0', '-map', '-0:d', '-map', '-0:t', '-c', 'copy', '-c:s', 'mov_text'],
-            ['-map', '0:v', '-map', '0:a?', '-c', 'copy'],
-            ['-map', '0:V', '-map', '0:a?', '-c:v', 'copy', '-c:a', 'aac'],
+            ['-map', '0', '-map', '-0:d', '-map', '-0:t', '-c', 'copy', '-c:s', 'mov_text', *label(videos)],
+            ['-map', '0:v', '-map', '0:a?', '-c', 'copy', *label(videos)],
+            ['-map', '0:V', '-map', '0:a?', '-c:v', 'copy', '-c:a', 'aac', *label(movies)],
             # the container can not hold the video codec (flv1, vp6, wmv, msmpeg4, ...): re-encode, slow but it plays
             ['-map', '0:V', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-vf', EVEN_SIZE_FILTER, '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
         ]
@@ -208,6 +219,7 @@ def _parse_ffprobe_output(ffprobe_out: Dict) -> Optional[FFProbeResults]:
         ff_stream.codec_name = stream.get('codec_name') or 'unknown'
         ff_stream.codec_type = stream['codec_type']
         ff_stream.index = _to_int(stream.get('index'))
+        ff_stream.sample_rate = _to_int(stream.get('sample_rate'))
         ff_stream.duration = _to_float(stream.get('duration'))
         ff_stream.height = _to_int(stream.get('height'))
         ff_stream.width = _to_int(stream.get('width'))
@@ -354,7 +366,7 @@ class FFMpeg:
             return False
 
         stderr = ''
-        for attempt in _convert_attempts(output):
+        for attempt in _convert_attempts(output, self.ffprobe(source)):
             if 'libx264' in attempt or 'libvpx-vp9' in attempt:
                 logger.warning('{} can not be copied into {}, re-encoding the video, this takes a while', source, output.suffix)
             # +genpts: avi, flv and raw mpeg streams often lack timestamps, mp4 and mkv need them
