@@ -23,12 +23,12 @@ def get_all_childnode(node: Element, name: str) -> List[Element]:
 
 
 def get_childnode_text(node: Element, name: str) -> Optional[str]:
-    node = node.getElementsByTagName(name)
-    return node[0].childNodes[0].data if node else None
+    # namer itself writes empty elements (<outline/>, <phoenixadulturlid/>): they have no child
+    return next(iter(get_all_childnode_text(node, name)), None)
 
 
 def get_all_childnode_text(node: Element, name: str) -> List[str]:
-    return [x.childNodes[0].data for x in node.getElementsByTagName(name)]
+    return [x.childNodes[0].data for x in node.getElementsByTagName(name) if x.childNodes]
 
 
 def parse_movie_xml_file(xml_file: Path) -> LookedUpFileInfo:
@@ -40,11 +40,11 @@ def parse_movie_xml_file(xml_file: Path) -> LookedUpFileInfo:
     movie: Any = parseString(bytes(content, encoding='UTF-8'))
     info = LookedUpFileInfo()
     info.name = get_childnode_text(movie, 'title')
-    info.site = get_all_childnode_text(movie, 'studio')[0]
+    info.site = get_childnode_text(movie, 'studio')
     info.date = get_childnode_text(movie, 'releasedate')
     info.description = get_childnode_text(movie, 'plot')
-    art = get_childnode(movie, 'art')
-    info.poster_url = get_childnode_text(art, 'poster')
+    art = get_all_childnode(movie, 'art')
+    info.poster_url = get_childnode_text(art[0], 'poster') if art else None
 
     info.performers = []
     for actor in get_all_childnode(movie, 'actor'):

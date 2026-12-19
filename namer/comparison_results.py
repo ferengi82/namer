@@ -11,6 +11,34 @@ from namer.fileinfo import FileInfo
 from namer.name_formatter import PartialFormatter
 
 
+# File systems take 255 bytes per name, and a Japanese letter has three of them. The movie's name leaves room for what
+# namer puts beside it ('-background.jpeg', '_namer.json.gz').
+_MAX_NAME_BYTES = 255
+_MAX_STEM_BYTES = _MAX_NAME_BYTES - 16
+
+
+def _cut(text: str, size: int) -> str:
+    data = text.encode('UTF-8')
+    return text if len(data) <= size else data[:size].decode('UTF-8', errors='ignore').rstrip(' .-')
+
+
+def _fit_file_system(name: str, infix_length: int) -> str:
+    """
+    Shortens the directories and the file of a path that are too long to exist, anything else stays as it is.
+    """
+    path = PurePath(name)
+    stem, suffix = path.stem, path.suffix
+    if len(suffix) > 10:  # no extension, but a title with a dot
+        stem, suffix = path.name, ''
+
+    parents = [_cut(part, _MAX_NAME_BYTES) for part in path.parent.parts]
+    short_stem = _cut(stem, _MAX_STEM_BYTES - infix_length)
+    if short_stem == stem and parents == list(path.parent.parts):
+        return name
+
+    return str(PurePath(*parents, short_stem + suffix))
+
+
 @dataclass(init=False, repr=False, eq=True, order=False, unsafe_hash=True, frozen=False)
 class Performer:
     """
@@ -259,6 +287,8 @@ class LookedUpFileInfo:
         name = fmt.format(template, **clean_dic)
         if name.startswith('/'):
             name = '.' + name
+
+        name = _fit_file_system(name, len(infix))
 
         if infix != '(0)':
             # will apply the infix before the file extension if just a file name, if a path, with apply

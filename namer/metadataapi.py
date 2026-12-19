@@ -166,7 +166,7 @@ def __update_results(results: List[ComparisonResult], name_parts: Optional[FileI
                     result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
                     results.append(result)
 
-        results = sorted(results, key=__match_weight, reverse=True)
+        results = sorted(results, key=__match_order, reverse=True)
 
     return results
 
@@ -201,11 +201,18 @@ def __metadata_api_lookup(name_parts: FileInfo, namer_config: NamerConfig, phash
     return results
 
 
+def __match_order(result: ComparisonResult) -> Tuple[bool, float]:
+    """
+    Matches first: only the first result is looked at, a similar phash with a good name must not hide an exact one.
+    """
+    return result.is_match(), __match_weight(result)
+
+
 def __match_weight(result: ComparisonResult) -> float:
     value = 0.00
     if result.phash_distance is not None:
         logger.debug("Phash match with '{} - {} - {}'", result.looked_up.site, result.looked_up.date, result.looked_up.name)
-        value += min(1000 - result.phash_distance * 125, 0)
+        value += max(1000 - result.phash_distance * 125, 0)
         if result.site_match:
             value += 100
         if result.date_match:
@@ -272,6 +279,9 @@ def download_file(url: str, file: Path, config: NamerConfig) -> bool:
     return Http.download_to(url, file, headers=__download_headers(url, config))
 
 
+# what the formats can hold, anything else (transparency, 16 bit, print colours) is converted
+_IMAGE_MODES = {'jpeg': ('RGB', 'L', 'CMYK'), 'png': ('RGB', 'RGBA', 'L', 'LA', 'P', '1', 'I;16')}
+
 # The poster is fetched for the mp4 tags and again for the poster file next to the movie: the last few images are
 # kept, so the second one costs no (rate limited) request.
 _RECENT_IMAGES: OrderedDict[str, bytes] = OrderedDict()
@@ -306,11 +316,16 @@ def get_image(url: str, infix: str, video_file: Optional[Path], config: NamerCon
         if url.startswith('http') and not file.exists():
             file.parent.mkdir(parents=True, exist_ok=True)
             if __download_image(url, file, config):
-                with Image.open(file) as img:
-                    if config.image_format == 'jpeg' and img.mode in ('RGBA', 'P'):
-                        img = img.convert('RGB')
+                try:
+                    with Image.open(file) as img:
+                        if img.mode not in _IMAGE_MODES[config.image_format]:
+                            img = img.convert('RGB')
 
-                    img.save(file, config.image_format)
+                        img.save(file, config.image_format)
+                except Exception:
+                    # not an image (an error page), or damaged: it would pass for the poster from now on
+                    file.unlink(missing_ok=True)
+                    raise
                 set_permissions(file, config)
                 return file
             else:
@@ -406,9 +421,9 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
         performer = Performer(performer_name)
         performer.alias = json_performer['name']
         if 'parent' in json_performer and json_performer['parent'] and 'extras' in json_performer['parent']:
-            performer.role = json_performer['parent']['extras']['gender']
+            performer.role = (json_performer['parent']['extras'] or {}).get('gender')
         elif 'extra' in json_performer:
-            performer.role = json_performer['extra']['gender']
+            performer.role = (json_performer['extra'] or {}).get('gender')
 
         if 'parent' in json_performer and json_performer['parent'] and 'image' in json_performer['parent']:
             performer.image = json_performer['parent']['image']
@@ -590,7 +605,7 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
     else:
         results: List[ComparisonResult] = __metadata_api_lookup(file_name_parts, namer_config, phash)
 
-    comparison_results = sorted(results, key=__match_weight, reverse=True)
+    comparison_results = sorted(results, key=__match_order, reverse=True)
 
     # Works around the porndb not returning all info on search queries by looking up the full data
     # with the uuid of the best match.
