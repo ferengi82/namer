@@ -36,14 +36,19 @@ class PhashLengthTest(unittest.TestCase):
         return movie
 
     def test_sound_longer_than_the_picture(self):
-        for suffix in ('mp4', 'mkv'):
+        # flac: aac starts before the picture, which then begins some hundredths later in mkv, and with it other pictures are taken
+        longer = {'mp4': self._movie('longer.mp4', 60, '-c:a', 'flac', '-strict', '-2')}
+        for name, options in (('clean.mp4', ['-map', '0:v']), ('longer.mkv', ['-map', '0'])):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(longer['mp4']), *options, '-c', 'copy', str(self.dir / name)], check=True)
+        longer['mkv'] = self.dir / 'longer.mkv'
+        clean = self.phash.get_hashes(self.dir / 'clean.mp4')
+        self.assertIsNotNone(clean)
+        for suffix, movie in longer.items():
             with self.subTest(suffix):
-                clean = self.phash.get_hashes(self._movie(f'clean.{suffix}', 20))
-                longer = self.phash.get_hashes(self._movie(f'longer.{suffix}', 60))
-                self.assertIsNotNone(clean)
-                self.assertIsNotNone(longer)
-                self.assertEqual(str(longer.phash), str(clean.phash))
-                self.assertEqual((clean.duration, longer.duration), (20, 60))  # the length of the file, as others send it
+                found = self.phash.get_hashes(movie)
+                self.assertIsNotNone(found)
+                self.assertEqual(str(found.phash), str(clean.phash))
+                self.assertEqual((clean.duration, found.duration), (20, 60))  # the length of the file, as others send it
 
     def test_length_of_the_file_stays_the_rule(self):
         """Stash spreads them over the file: where that works nothing changes, else the phash would differ from its."""

@@ -162,6 +162,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   Before, each waited its 30 seconds after the one before it, 56 movies for 28 minutes. A stop no longer waits for it.
 - **Watch dir polling** every `watch_poll_seconds` (new, default 10, in `[watchdog]`) instead of every second; one scan
   of a watch dir with about 8,200 entries took 0.76 s.
+- **Tagging without writing the movie again:** where the file system can share blocks (zfs with block cloning, btrfs, xfs,
+  also through mergerfs), the tagged file takes over the blocks of the movie: 6 GB on zfs in 2-3 s instead of 56 s. For
+  that the index is filled up to the next block, by up to 1 MiB on zfs. Elsewhere the movie is copied as before. Size
+  and samples are compared before the movie is replaced.
 - **Tagging:** mutagen moves the movie data in 16 MiB steps instead of 1 MiB when tags grow: about 59 s down to 14 s
   per file on network storage.
 - **Failed page:** the values shown for each failed log and the ffprobe durations are cached per file until it changes

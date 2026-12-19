@@ -310,11 +310,12 @@ class ProcessingTarget:
         self.file = target_dir / self.relative
         os.makedirs(self.file.parent, exist_ok=True)
         self.file.parent.chmod(0o700)
+        # complete and with its permissions before it has the name of a movie: a watchdog may be looking already
         with contextlib.suppress(Exception):
-            shutil.copy(test_mp4, self.file)
-
-        with contextlib.suppress(Exception):
-            test_mp4.chmod(0o600)
+            unfinished = self.file.with_name(self.file.name + '.unfinished')
+            shutil.copyfile(test_mp4, unfinished)
+            unfinished.chmod(0o600)
+            unfinished.rename(self.file)
 
     def get_file(self) -> Path:
         if self.file is None:

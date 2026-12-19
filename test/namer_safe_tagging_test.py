@@ -113,6 +113,64 @@ class SafeTaggingTest(unittest.TestCase):
         self.assertEqual(MP4(movie)['\xa9nam'], ['Name'])
         self.assertEqual(sorted(file.name for file in self.root.iterdir()), ['movie.mp4', 'poster.png'])
 
+    def _tag_as_large_movie(self, copy_file_range, block: int = 65536) -> list:
+        movie = self.movie('-movflags', '+faststart')
+        before, calls = _picture_and_sound(movie), []
+
+        def record(source, target, count, offset_src, offset_dst):
+            calls.append((count, offset_src, offset_dst))
+            return copy_file_range(source, target, count, offset_src, offset_dst)
+
+        with mock.patch('namer.mutagen.LARGE_MOVIE', 0), mock.patch('namer.mutagen._block_size', return_value=block), mock.patch('namer.mutagen.os.copy_file_range', record, create=True):
+            self.tag(movie)
+        self.assertEqual(_picture_and_sound(movie), before)
+        self.assertEqual(MP4(movie)['\xa9nam'], ['Name'])
+        self.assertEqual(sorted(file.name for file in self.root.iterdir()), ['movie.mp4', 'poster.png'])
+        return calls
+
+    @staticmethod
+    def _copy(source, target, count, offset_src, offset_dst) -> int:
+        os.lseek(source, offset_src, os.SEEK_SET)
+        os.lseek(target, offset_dst, os.SEEK_SET)
+        return os.write(target, os.read(source, count))
+
+    def test_movie_data_moves_by_whole_blocks(self):
+        """Only then can the file system (zfs, btrfs, xfs) take the blocks over instead of writing them again."""
+        with mock.patch('namer.mutagen.shutil.copyfileobj', side_effect=AssertionError('copied')):
+            calls = self._tag_as_large_movie(self._copy)
+        self.assertTrue(calls)
+        for _, offset_src, offset_dst in calls:
+            self.assertEqual((offset_src % 65536, offset_dst % 65536), (0, 0))
+            self.assertGreater(offset_dst, offset_src)
+
+    def test_movie_is_copied_where_blocks_can_not_be_taken_over(self):
+        def refuse(*_):
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+        def stop_after_the_first(source, target, count, offset_src, offset_dst):
+            if len(done):
+                return 0
+            done.append(True)
+            return self._copy(source, target, 65536, offset_src, offset_dst)
+
+        done = []
+        self._tag_as_large_movie(refuse)
+        self._tag_as_large_movie(stop_after_the_first)
+
+    def test_blocks_that_differ_leave_the_movie_as_it_was(self):
+        movie = self.movie('-movflags', '+faststart')
+        before = hashlib.sha256(movie.read_bytes()).hexdigest()
+
+        def zeros(source, target, count, offset_src, offset_dst):
+            count = min(count, os.fstat(source).st_size - offset_src)
+            os.lseek(target, offset_dst, os.SEEK_SET)
+            return os.write(target, bytes(count))
+
+        with mock.patch('namer.mutagen.LARGE_MOVIE', 0), mock.patch('namer.mutagen._block_size', return_value=4096), mock.patch('namer.mutagen.os.copy_file_range', zeros, create=True):
+            self.tag(movie)
+        self.assertEqual(hashlib.sha256(movie.read_bytes()).hexdigest(), before)
+        self.assertEqual(sorted(file.name for file in self.root.iterdir()), ['movie.mp4', 'poster.png'])
+
     def test_time_of_change_is_that_of_tagging(self):
         movie = self.movie('-movflags', '+faststart')
         os.utime(movie, (1_000_000_000, 1_000_000_000))

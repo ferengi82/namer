@@ -8,7 +8,7 @@ import os
 import shutil
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Callable, List, Optional
+from typing import Any, BinaryIO, Callable, List, Optional
 from xml.sax.saxutils import escape
 
 import mutagen._util
@@ -46,6 +46,60 @@ def _keep_padding(info: PaddingInfo, behind: int = 0) -> int:
     depends on the size of the file, behind is the part of it that mutagen does not see.
     """
     return info.padding if info.padding >= 0 else PaddingInfo(info.padding, info.size + behind).get_default_padding()
+
+
+# From this size on the blocks of a movie are taken over where the file system can do that
+LARGE_MOVIE = 64 * 1024 * 1024
+_NO_ROOM = (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
+
+
+def _block_size(file: Path) -> int:
+    """
+    Blocks are shared as a whole, so the movie data has to move by a multiple of them. zfs reports at most 128 KiB, its
+    records may have 1 MiB.
+    """
+    return 4096 if getattr(file.stat(), 'st_blksize', 4096) <= 4096 else 1024 * 1024
+
+
+def _take_over_blocks(source: BinaryIO, target: BinaryIO, start: int, shift: int, size: int, block: int) -> int:
+    """
+    Has the file system copy the movie data (zfs, btrfs and xfs only refer to the blocks already there, a file server
+    copies them itself). Returns up to where that worked, the rest has to be copied.
+    """
+    if not hasattr(os, 'copy_file_range'):
+        return start
+
+    source.seek(start)
+    target.write(source.read(min(-start % block, size - start)))
+    target.flush()
+    position = source.tell()
+    while position < size:
+        try:
+            count = os.copy_file_range(source.fileno(), target.fileno(), min(size - position, 1024**3), position, position + shift)
+        except OSError as error:
+            if error.errno in _NO_ROOM:
+                raise
+            logger.debug('Blocks not taken over: {}', error)
+            break
+        if not count:
+            break
+        position += count
+
+    return position
+
+
+def _check_copy(source: BinaryIO, part: Path, start: int, shift: int, size: int):
+    """The movie is replaced by this file: samples of it have to be the same"""
+    length = 64 * 1024
+    with open(part, 'rb') as copy:
+        if copy.seek(0, os.SEEK_END) != size + shift:
+            raise OSError(errno.EIO, 'The tagged copy is incomplete')
+        for sample in range(9):
+            position = start + max(size - start - length, 0) * sample // 8
+            source.seek(position)
+            copy.seek(position + shift)
+            if source.read(length) != copy.read(length):
+                raise OSError(errno.EIO, 'The tagged copy differs from the movie')
 
 
 def _replace_movie(mp4: Path, write: Callable[[Path], None]):
@@ -87,10 +141,19 @@ def save_tags(video: MP4, mp4: Path):
         head_size = media[0].offset
         if head_size > index and not any(atom.name == b'moof' for atom in media):
             file.seek(0)
-            buffer = BytesIO(file.read(head_size))
-            behind = mp4.stat().st_size - head_size
-            video.save(buffer, padding=lambda info: _keep_padding(info, behind))
-            head = buffer.getvalue()
+            old_head = file.read(head_size)
+            size = mp4.stat().st_size
+
+            def new_head(extra: int = 0) -> bytes:
+                buffer = BytesIO(old_head)
+                video.save(buffer, padding=lambda info: _keep_padding(info, size - head_size) + extra)
+                return buffer.getvalue()
+
+            head = new_head()
+            block = _block_size(mp4)
+            to_next_block = (head_size - len(head)) % block
+            if size >= LARGE_MOVIE and len(head) != head_size and to_next_block:
+                head = new_head(to_next_block)
 
     if head is not None and len(head) == head_size:
         with open(mp4, 'r+b') as file:
@@ -105,8 +168,17 @@ def save_tags(video: MP4, mp4: Path):
 
         with open(mp4, 'rb') as source, open(part, 'wb') as target:
             target.write(head)
-            source.seek(head_size)
-            shutil.copyfileobj(source, target, MOVE_BUFFER_BYTES)
+            shift = len(head) - head_size
+            position = head_size
+            if size >= LARGE_MOVIE:
+                position = _take_over_blocks(source, target, head_size, shift, size, block)
+            if position < size:
+                source.seek(position)
+                target.seek(position + shift)
+                shutil.copyfileobj(source, target, MOVE_BUFFER_BYTES)
+            target.flush()
+            if size >= LARGE_MOVIE:
+                _check_copy(source, part, head_size, shift, size)
 
     needed = mp4.stat().st_size + (len(head) if head else MOVE_BUFFER_BYTES)
     if shutil.disk_usage(mp4.parent).free >= needed:
@@ -115,7 +187,7 @@ def save_tags(video: MP4, mp4: Path):
             return
         except OSError as error:
             # a pool of disks (mergerfs) reports the free space of all of them, the one written to may be full
-            if error.errno not in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)):
+            if error.errno not in _NO_ROOM:
                 raise
 
     logger.warning('No room for a second copy of {}, tagging it in place', mp4)
