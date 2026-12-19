@@ -2,17 +2,24 @@
 Updates mp4 files with metadata tags readable by Plex and Apple TV App.
 """
 
+import contextlib
+import errno
+import os
+import shutil
+from io import BytesIO
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Optional
 from xml.sax.saxutils import escape
 
 import mutagen._util
 from loguru import logger
-from mutagen.mp4 import MP4, MP4Cover, MP4StreamInfoError
+from mutagen import PaddingInfo
+from mutagen.mp4 import MP4, Atoms, MP4Cover, MP4StreamInfoError
 
 from namer.comparison_results import LookedUpFileInfo
 from namer.configuration import NamerConfig
-from namer.ffmpeg import FFMpeg, FFProbeResults
+from namer.ffmpeg import FFMpeg, FFProbeResults, part_of
+from namer.unfinished import writing
 
 
 # mutagen writes iTunes atoms into any ISO base media file; m4v is the same container as mp4
@@ -31,6 +38,88 @@ def _move_bytes_in_large_steps(fobj, dest: int, src: int, count: int, BUFFER_SIZ
 
 # resize_bytes looks move_bytes up in its module at each call
 mutagen._util.move_bytes = _move_bytes_in_large_steps
+
+
+def _keep_padding(info: PaddingInfo, behind: int = 0) -> int:
+    """
+    Padding for mutagen: it shrinks what it finds too large, for which everything behind would have to move. New padding
+    depends on the size of the file, behind is the part of it that mutagen does not see.
+    """
+    return info.padding if info.padding >= 0 else PaddingInfo(info.padding, info.size + behind).get_default_padding()
+
+
+def _replace_movie(mp4: Path, write: Callable[[Path], None]):
+    part = part_of(mp4)
+    try:
+        with writing(part):
+            write(part)
+            shutil.copystat(mp4, part)
+            if hasattr(os, 'chown'):
+                with contextlib.suppress(OSError):
+                    os.chown(part, mp4.stat().st_uid, mp4.stat().st_gid)
+                    # chown takes the setgid bit
+                    shutil.copymode(mp4, part)
+            os.utime(part)  # it is changed now
+            part.replace(mp4)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        raise
+
+
+def save_tags(video: MP4, mp4: Path):
+    """
+    Writes the tags to the movie. With its index (moov) in front, the whole movie has to move to make room for them. In
+    place that destroyed the movie if namer was killed meanwhile (docker stop), and there is no other copy at that time:
+    a new file is written instead, which then replaces the movie.
+    """
+    with open(mp4, 'rb') as file:
+        atoms = Atoms(file).atoms
+        index = next((atom.offset for atom in atoms if atom.name == b'moov'), None)
+        media = [atom for atom in atoms if atom.name in (b'mdat', b'moof')]
+        if index is None or not any(atom.offset > index for atom in media):
+            # nothing to move but the end of the file
+            video.save(mp4, padding=_keep_padding)
+            return
+
+        # all that has to change is in front of the pictures. Not so if fragmented, or with some of them in front of moov
+        head: Optional[bytes] = None
+        head_size = media[0].offset
+        if head_size > index and not any(atom.name == b'moof' for atom in media):
+            file.seek(0)
+            buffer = BytesIO(file.read(head_size))
+            behind = mp4.stat().st_size - head_size
+            video.save(buffer, padding=lambda info: _keep_padding(info, behind))
+            head = buffer.getvalue()
+
+    if head is not None and len(head) == head_size:
+        with open(mp4, 'r+b') as file:
+            file.write(head)
+        return
+
+    def write(part: Path):
+        if head is None:
+            shutil.copyfile(mp4, part)
+            video.save(part, padding=_keep_padding)
+            return
+
+        with open(mp4, 'rb') as source, open(part, 'wb') as target:
+            target.write(head)
+            source.seek(head_size)
+            shutil.copyfileobj(source, target, MOVE_BUFFER_BYTES)
+
+    needed = mp4.stat().st_size + (len(head) if head else MOVE_BUFFER_BYTES)
+    if shutil.disk_usage(mp4.parent).free >= needed:
+        try:
+            _replace_movie(mp4, write)
+            return
+        except OSError as error:
+            # a pool of disks (mergerfs) reports the free space of all of them, the one written to may be full
+            if error.errno not in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)):
+                raise
+
+    logger.warning('No room for a second copy of {}, tagging it in place', mp4)
+    video.save(mp4, padding=_keep_padding)
 
 
 def resolution_to_hdv_setting(resolution: Optional[int]) -> int:
@@ -151,7 +240,7 @@ def update_mp4_file(mp4: Path, looked_up: LookedUpFileInfo, poster: Optional[Pat
         itunes_movie += '</dict></plist>'
         video['----:com.apple.iTunes:iTunMOVI'] = itunes_movie.encode('UTF-8', errors='ignore')
         add_poster(poster, video)
-        video.save()
+        save_tags(video, mp4)
         logger.info('Updated atom tags: {}', mp4)
     else:
         logger.warning('Can not update tags of a non-existent file: {}', mp4)

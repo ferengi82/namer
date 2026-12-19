@@ -117,6 +117,27 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   - Names longer than the 255 bytes a file system takes (long titles, Japanese ones from 80 letters) are shortened, such
     movies went to the failed dir.
   - namer can read the .nfo files it writes. Posters in unusual colour modes are converted, damaged ones not kept.
+- **Full disk:** a conversion that does not fit ends there, with the original kept. namer went on to re-encode the movie,
+  and if that was small enough to fit it replaced the original.
+- **Moves to another file system** that fail leave no half copied directory behind. The next start took it for a new
+  movie. A log that can not be written does not stop the rest (posters, .nfo).
+- **Stopped while converting** (docker stop): the half written mp4 is no longer taken for the movie after the next start,
+  with the original as a file beside it. ffmpeg writes to a `.namer-part` file, which gets its name once it is complete.
+- **Stopped while moving to another file system:** the half copied movie had its final name already. With
+  `preserve_duplicates = False` the next run could take it for the better duplicate and delete the whole one. Copies now
+  get their name once they are complete.
+- **Stopped while tagging:** an mp4 with its index in front was destroyed if namer was killed while it made room for the
+  tags, with no other copy left. The tagged movie is now written to a new file, which then replaces the old one. Without
+  room for that on the disk it is tagged in place as before.
+- **Unfinished files** (`.namer-part`) of a killed namer are deleted after the next start, once they have not changed for
+  a minute. `namer_unfinished.json` in `database_path` names them, the destination is not searched.
+- **File names:** `Site.22.01.03.mp4` has a date, `Site_2022_01_03_Title.mp4` is understood, impossible dates are ignored
+  and `99` is 1999. ThePornDB is not asked the same twice for one movie, nor for nothing at all (it answers with its
+  latest scenes, whose sites namer then asked for as well).
+- **Settings:** `target_extensions` may be written with dots (`.mp4` ignored every mp4) and end with a comma (files without
+  an extension were movies), `yes`, `on` and `1` are True. An unusable value is refused at the start, with its name.
+- **Language of the sound:** `ger`, `deu` and `de` are the same. A file with several default tracks gets one, and the
+  default track stays if it has the right language.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.

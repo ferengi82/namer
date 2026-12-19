@@ -3,6 +3,7 @@ Tools for working with files and directories in namer.
 """
 
 import argparse
+import contextlib
 import gzip
 import os
 import re
@@ -19,8 +20,9 @@ from loguru import logger
 from namer.comparison_results import ComparisonResults, LookedUpFileInfo, SceneType
 from namer.configuration import NamerConfig
 from namer.configuration_utils import default_config
-from namer.ffmpeg import FFProbeResults
+from namer.ffmpeg import FFProbeResults, part_of
 from namer.fileinfo import FileInfo, parse_file_name
+from namer.unfinished import writing
 
 SAMPLE = re.compile(r'(?<![a-z0-9])sample(?![a-z0-9])', re.IGNORECASE)
 
@@ -100,18 +102,51 @@ def free_path(path: Path) -> Path:
         number += 1
 
 
+def copy_whole(source, target, **kwargs) -> str:
+    """
+    shutil.copy2, but target appears only once it is complete: namer may be killed meanwhile (docker stop), and half a
+    movie under its final name could win against the whole one as its duplicate.
+    """
+    target = Path(target)
+    part = part_of(target)
+    try:
+        with writing(part):
+            shutil.copy2(source, part, **kwargs)
+            part.replace(target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        raise
+
+    return str(target)
+
+
 def move_file(source: Path, target: Path):
     """
-    shutil.move between file systems is a copy: when that fails (disk full, share gone) its half written target is
-    removed, it would pass for the movie later. The source is still there then.
+    Moves a file or a directory. shutil.move between file systems is a copy: when that fails (disk full, share gone)
+    its half written target is removed, it would pass for the movie later. The source is still there then.
     """
     existed = target.exists()
     try:
-        shutil.move(source, target)
+        shutil.move(source, target, copy_function=copy_whole)
     except OSError:
-        if not existed and source.is_file() and target.is_file():
-            target.unlink()
+        if not existed and _is_copy_of_existing(source, target):
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+            else:
+                target.unlink()
         raise
+
+
+def _is_copy_of_existing(source: Path, target: Path) -> bool:
+    """
+    Whether source still has everything target has. It has not if the copy was done, and deleting source failed half
+    way: target is the only complete one then.
+    """
+    if source.is_dir() and target.is_dir():
+        return all(os.path.lexists(source / entry.relative_to(target)) for entry in target.rglob('*'))
+
+    return source.is_file() and target.is_file()
 
 
 def move_command_files(target: Optional[Command], new_target: Path, is_auto: bool = True) -> Optional[Command]:
@@ -123,7 +158,7 @@ def move_command_files(target: Optional[Command], new_target: Path, is_auto: boo
     if target.target_directory and target.input_file == target.target_directory:
         working_dir = free_path(Path(new_target) / target.target_directory.name)
         logger.info('Moving {} to {} for processing', target.target_directory, working_dir)
-        shutil.move(target.target_directory, working_dir)
+        move_file(target.target_directory, working_dir)
         output = make_command(working_dir, target.config, is_auto=is_auto)
     else:
         working_file = free_path(Path(new_target) / target.target_movie_file.name)
@@ -148,17 +183,20 @@ def write_log_file(movie_file: Optional[Path], match_attempts: Optional[Comparis
     if movie_file:
         log_name = movie_file.with_name(movie_file.stem + '_namer.json.gz')
         logger.info('Writing log to {}', log_name)
-        with open(log_name, 'wb') as log_file:
-            if match_attempts:
-                for result in match_attempts.results:
-                    del result.looked_up.original_query
-                    del result.looked_up.original_response
+        if match_attempts:
+            for result in match_attempts.results:
+                del result.looked_up.original_query
+                del result.looked_up.original_response
 
-            json_out = jsonpickle.encode(match_attempts, separators=(',', ':'), keys=False)
-            if json_out:
-                json_out = json_out.encode('UTF-8')
-                json_out = gzip.compress(json_out)
-                log_file.write(json_out)
+        json_out = jsonpickle.encode(match_attempts, separators=(',', ':'), keys=False)
+        try:
+            log_name.write_bytes(gzip.compress(json_out.encode('UTF-8')) if json_out else b'')
+        except OSError as error:
+            # the movie is in its place already, posters and the rest still have to follow
+            logger.error('Could not write the log {}: {}', log_name, error)
+            with contextlib.suppress(OSError):
+                log_name.unlink(missing_ok=True)
+            return None
 
         set_permissions(log_name, namer_config)
 
@@ -318,7 +356,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
             if str(selected_movie.resolve()) != str(final_location.resolve()):
                 movies.remove(str(final_location))
                 final_location.unlink()
-                shutil.move(selected_movie, final_location)
+                move_file(selected_movie, final_location)
                 movie_name = final_location
 
             for movie in movies:
@@ -347,7 +385,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
             dest_file = containing_dir / file.name
             if file != command.target_movie_file and not (dest_file.exists() and dest_file.samefile(file)):
                 # several scenes may share the directory: a cover.jpg must not replace the one of another scene
-                shutil.move(file, free_path(dest_file))
+                move_file(file, free_path(dest_file))
 
     if command.target_directory and containing_dir:
         set_permissions(containing_dir, command.config)

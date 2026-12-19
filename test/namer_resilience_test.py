@@ -98,7 +98,7 @@ class ResilienceTest(unittest.TestCase):
         source = self.dir / 'watch' / 'Site.22.01.03.Title.mp4'
         shutil.copy(MOVIE, source)
 
-        def disk_full(_, target):
+        def disk_full(_, target, **__):
             Path(target).write_bytes(b'half')
             raise OSError(28, 'No space left on device')
 

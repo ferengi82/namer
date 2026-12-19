@@ -4,6 +4,7 @@ Tests stream info and container conversion for formats other than mp4.
 
 import errno
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from unittest.mock import patch
 
 from loguru import logger
 
-from namer.ffmpeg import FFMpeg, _parse_ffprobe_output
+from namer.ffmpeg import _MUXERS, FFMpeg, _parse_ffprobe_output
 from test import utils
 
 
@@ -230,6 +231,16 @@ class FFMpegFormatsTest(unittest.TestCase):
             self.assertEqual(list(Path(tmpdir).iterdir()), [source])
             # no use in trying the other ways, re-encoding least of all
             self.assertEqual(len(runs), 2)
+
+    def test_container_is_the_one_of_the_extension(self):
+        """
+        ffmpeg is told the container, it must be the one it chooses by the extension.
+        """
+        for extension, muxer in _MUXERS.items():
+            with self.subTest(extension):
+                about = subprocess.run(['ffmpeg', '-hide_banner', '-h', f'muxer={muxer}'], capture_output=True, text=True, check=True).stdout
+                found = re.search(r'Common extensions: (.+)\.', about)
+                self.assertIn(extension[1:], found.group(1).split(',') if found else [])
 
     def test_convert_never_overwrites(self):
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:

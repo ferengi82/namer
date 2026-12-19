@@ -13,7 +13,7 @@ from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote
 
 import orjson
@@ -152,16 +152,16 @@ def __evaluate_match(name_parts: Optional[FileInfo], looked_up: LookedUpFileInfo
     )
 
 
-def __update_results(results: List[ComparisonResult], name_parts: Optional[FileInfo], namer_config: NamerConfig, skip_date: bool = False, skip_name: bool = False, scene_type: SceneType = SceneType.SCENE, phash: Optional[PerceptualHash] = None):
+def __update_results(results: List[ComparisonResult], name_parts: Optional[FileInfo], namer_config: NamerConfig, skip_date: bool = False, skip_name: bool = False, scene_type: SceneType = SceneType.SCENE, phash: Optional[PerceptualHash] = None, asked: Optional[Set[str]] = None):
     if not results or not results[0].is_match():
-        for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type, phash=phash):
+        for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type, phash=phash, asked=asked):
             if match_attempt.uuid not in [res.looked_up.uuid for res in results]:
                 result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
                 results.append(result)
 
         # without a phash the first search was this one already
         if phash:
-            for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type):
+            for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type, asked=asked):
                 if match_attempt.uuid not in [res.looked_up.uuid for res in results]:
                     result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
                     results.append(result)
@@ -171,17 +171,17 @@ def __update_results(results: List[ComparisonResult], name_parts: Optional[FileI
     return results
 
 
-def __metadata_api_lookup_type(results: List[ComparisonResult], name_parts: Optional[FileInfo], namer_config: NamerConfig, scene_type: SceneType, phash: Optional[PerceptualHash] = None) -> List[ComparisonResult]:
-    results = __update_results(results, name_parts, namer_config, scene_type=scene_type, phash=phash)
-    results = __update_results(results, name_parts, namer_config, skip_name=True, scene_type=scene_type, phash=phash)
+def __metadata_api_lookup_type(results: List[ComparisonResult], name_parts: Optional[FileInfo], namer_config: NamerConfig, scene_type: SceneType, phash: Optional[PerceptualHash] = None, asked: Optional[Set[str]] = None) -> List[ComparisonResult]:
+    results = __update_results(results, name_parts, namer_config, scene_type=scene_type, phash=phash, asked=asked)
+    results = __update_results(results, name_parts, namer_config, skip_name=True, scene_type=scene_type, phash=phash, asked=asked)
 
     if phash:
-        results = __update_results(results, name_parts, namer_config, scene_type=scene_type)
-        results = __update_results(results, name_parts, namer_config, skip_name=True, scene_type=scene_type)
+        results = __update_results(results, name_parts, namer_config, scene_type=scene_type, asked=asked)
+        results = __update_results(results, name_parts, namer_config, skip_name=True, scene_type=scene_type, asked=asked)
 
     if name_parts and name_parts.date:
-        results = __update_results(results, name_parts, namer_config, skip_date=True, scene_type=scene_type)
-        results = __update_results(results, name_parts, namer_config, skip_date=True, skip_name=True, scene_type=scene_type)
+        results = __update_results(results, name_parts, namer_config, skip_date=True, scene_type=scene_type, asked=asked)
+        results = __update_results(results, name_parts, namer_config, skip_date=True, skip_name=True, scene_type=scene_type, asked=asked)
 
     return results
 
@@ -192,11 +192,12 @@ def __metadata_api_lookup(name_parts: FileInfo, namer_config: NamerConfig, phash
         if name_parts.site.strip().lower() in namer_config.movie_data_preferred:
             scene_type = SceneType.MOVIE
 
+    asked: Set[str] = set()
     results: List[ComparisonResult] = []
-    results: List[ComparisonResult] = __metadata_api_lookup_type(results, name_parts, namer_config, scene_type, phash)
+    results: List[ComparisonResult] = __metadata_api_lookup_type(results, name_parts, namer_config, scene_type, phash, asked)
     if not results or not results[0].is_match():
         scene_type = SceneType.MOVIE if scene_type == SceneType.SCENE else SceneType.SCENE
-        results: List[ComparisonResult] = __metadata_api_lookup_type(results, name_parts, namer_config, scene_type, phash)
+        results: List[ComparisonResult] = __metadata_api_lookup_type(results, name_parts, namer_config, scene_type, phash, asked)
 
     return results
 
@@ -546,13 +547,23 @@ def __get_metadataapi_net_info(url: str, name_parts: Optional[FileInfo], namer_c
     return file_infos
 
 
-def __get_metadataapi_net_fileinfo(name_parts: Optional[FileInfo], namer_config: NamerConfig, skip_date: bool, skip_name: bool, scene_type: SceneType = SceneType.SCENE, phash: Optional[PerceptualHash] = None) -> List[LookedUpFileInfo]:
+def __get_metadataapi_net_fileinfo(name_parts: Optional[FileInfo], namer_config: NamerConfig, skip_date: bool, skip_name: bool, scene_type: SceneType = SceneType.SCENE, phash: Optional[PerceptualHash] = None, asked: Optional[Set[str]] = None) -> List[LookedUpFileInfo]:
     if namer_config or phash:
         release_date = name_parts.date if name_parts and not skip_date else None
         name = name_parts.name if name_parts and not skip_name else None
         site = name_parts.site if name_parts else None
 
+        if not (phash or site or release_date or name):
+            # without any term the answer is the latest scenes, whatever the movie is
+            return []
+
         url = __build_url(namer_config, site, release_date, name, scene_type=scene_type, phash=phash)
+        if url and asked is not None:
+            # searches for one movie differ only in the terms it has: the same again finds nothing new
+            if url in asked:
+                return []
+            asked.add(url)
+
         if url:
             file_infos = __get_metadataapi_net_info(url, name_parts, namer_config)
             return file_infos

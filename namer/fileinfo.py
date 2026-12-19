@@ -4,8 +4,9 @@ Parse string in to FileNamePart define in namer_types.
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import PurePath
-from typing import List, Optional, Pattern
+from typing import List, Match, Optional, Pattern
 
 from loguru import logger
 
@@ -97,7 +98,7 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
     _sep            r'[\\.\\- ]+'
     _site           r'(?P<site>[a-zA-Z0-9\\'\\.\\-\\ ]*?[a-zA-Z0-9]*?)'
     _date           r'(?P<year>[0-9]{2}(?:[0-9]{2})?)[\\.\\- ]+(?P<month>[0-9]{2})[\\.\\- ]+(?P<day>[0-9]{2})'
-    _optional_date  r'(?:(?P<year>[0-9]{2}(?:[0-9]{2})?)[\\.\\- ]+(?P<month>[0-9]{2})[\\.\\- ]+(?P<day>[0-9]{2})[\\.\\- ]+)?'
+    _optional_date  r'(?:(?P<year>[0-9]{2}(?:[0-9]{2})?)[\\.\\- ]+(?P<month>[0-9]{2})[\\.\\- ]+(?P<day>[0-9]{2})(?:[\\.\\- ]+|(?=\\.[a-zA-Z0-9]{2,4}$)))?'
     _ts             r'((?P<trans>[T|t][S|s])'+_sep+'){0,1}'
     _name           r'(?P<name>(?:.(?![0-9]{2,4}[\\.\\- ][0-9]{2}[\\.\\- ][0-9]{2}))*)'
     _dot            r'\\.'
@@ -108,7 +109,8 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
     _sep = r'[\.\- ]+'
     _site = r'(?P<site>.*?)'
     _date = r'(?P<year>[0-9]{2}(?:[0-9]{2})?)[\.\- ]+(?P<month>[0-9]{2})[\.\- ]+(?P<day>[0-9]{2})'
-    _optional_date = r'(?:(?P<year>[0-9]{2}(?:[0-9]{2})?)[\.\- ]+(?P<month>[0-9]{2})[\.\- ]+(?P<day>[0-9]{2})[\.\- ]+)?'
+    # the date may be the last part: 'Site.22.01.03.mp4'
+    _optional_date = r'(?:(?P<year>[0-9]{2}(?:[0-9]{2})?)[\.\- ]+(?P<month>[0-9]{2})[\.\- ]+(?P<day>[0-9]{2})(?:[\.\- ]+|(?=\.[a-zA-Z0-9]{2,4}$)))?'
     _ts = r'((?P<trans>[T|t][S|s])' + _sep + '){0,1}'
     _name = r'(?P<name>(?:.(?![0-9]{2,4}[\.\- ][0-9]{2}[\.\- ][0-9]{2}))*)'
     _dot = r'\.'
@@ -128,6 +130,33 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
     return re.compile(regex)
 
 
+def _to_date(year: str, month: str, day: str) -> Optional[str]:
+    """
+    As ThePornDB writes it, None if there is no such day. Two digits of a year still to come are from the last century.
+    """
+    if len(year) == 2:
+        year = ('19' if int(year) > (date.today().year + 1) % 100 else '20') + year
+
+    try:
+        return date(int(year), int(month), int(day)).isoformat()
+    except ValueError:
+        return None
+
+
+def _match_name(regex: Pattern[str], filename: str) -> Optional[Match[str]]:
+    """
+    Underscores separate nothing in the pattern, they may belong to a title. They are taken as separators only if
+    nothing, or no date, is found without that.
+    """
+    match = regex.search(filename)
+    if '_' in filename and not (match and match.groupdict().get('year')):
+        separated = regex.search(filename.replace('_', '.'))
+        if separated and (not match or separated.groupdict().get('year')):
+            return separated
+
+    return match
+
+
 def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     """
     Given an input name of the form site-yy.mm.dd-some.name.part.1.XXX.2160p.mp4,
@@ -140,11 +169,10 @@ def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     file_name_parts.extension = path.suffix[1:]
     file_name_parts.source_file_name = filename
     file_name_parts.source_file_stem = path.stem
-    match = regex.search(filename)
+    match = _match_name(regex, filename)
     if match:
         if match.groupdict().get('year'):
-            prefix = '20' if len(match.group('year')) == 2 else ''
-            file_name_parts.date = prefix + match.group('year') + '-' + match.group('month') + '-' + match.group('day')
+            file_name_parts.date = _to_date(match.group('year'), match.group('month'), match.group('day'))
 
         if match.groupdict().get('name'):
             file_name_parts.name = name_cleaner(match.group('name'), namer_config.re_cleanup)

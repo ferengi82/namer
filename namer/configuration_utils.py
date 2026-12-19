@@ -17,6 +17,7 @@ from loguru import logger
 from namer import database
 from namer.configuration import NamerConfig
 from namer.ffmpeg import FFMpeg
+from namer.fileinfo import parser_config_to_regex
 from namer.name_formatter import PartialFormatter
 
 
@@ -112,10 +113,36 @@ def __verify_name_string(formatter: PartialFormatter, name: str, name_string: st
     try:
         formatter.format(name_string, values)
         return True
-    except KeyError as key_error:
+    except (KeyError, ValueError) as error:
         logger.error('Configuration {} is not a valid file name format, please check {}', name, name_string)
-        logger.error('Error message: {}', key_error)
+        logger.error('Error message: {}', error)
         return False
+
+
+def __verify_name_parser(name_parser: str) -> bool:
+    try:
+        if 'ext' in parser_config_to_regex(name_parser).groupindex:
+            return True
+        error: object = '{_ext} is missing'
+    except (KeyError, ValueError, re.error) as parser_error:
+        error = parser_error
+
+    logger.error('Configuration name_parser can not be used, please check {}: {}', name_parser, error)
+    return False
+
+
+def __verify_permissions(config: NamerConfig) -> bool:
+    """
+    They are written as for chmod, 999 failed at each movie.
+    """
+    success = True
+    for name in ('set_file_permissions', 'set_dir_permissions'):
+        value = getattr(config, name, None)
+        if value and not re.fullmatch('[0-7]{1,4}', str(value)):
+            logger.error('Configuration {} should be a number like 664 with the digits 0 to 7, not {}', name, value)
+            success = False
+
+    return success
 
 
 def __verify_ffmpeg(ffmpeg: FFMpeg) -> bool:
@@ -135,6 +162,8 @@ def verify_configuration(config: NamerConfig, formatter: PartialFormatter) -> bo
     """
     success = __verify_naming_config(config, formatter)
     success = __verify_watchdog_config(config, formatter) and success
+    success = __verify_name_parser(config.name_parser) and success
+    success = __verify_permissions(config) and success
     success = __verify_ffmpeg(config.ffmpeg) and success
 
     if config.image_format not in ['jpeg', 'png'] and success:
@@ -163,7 +192,7 @@ def get_str(updater: ConfigUpdater, section: str, key: str) -> Optional[str]:
 
 
 def to_bool(value: Optional[str]) -> Optional[bool]:
-    return value.lower() == 'true' if value else None
+    return value.strip().lower() in ('true', 'yes', 'on', '1') if value else None
 
 
 def from_bool(value: Optional[bool]) -> str:
@@ -171,7 +200,15 @@ def from_bool(value: Optional[bool]) -> str:
 
 
 def to_str_list_lower(value: Optional[str]) -> List[str]:
-    return [x.strip().lower() for x in value.lower().split(',')] if value else []
+    return [x.strip().lower() for x in value.split(',') if x.strip()] if value else []
+
+
+def to_extension_list(value: Optional[str]) -> List[str]:
+    """
+    Without dots, and nothing empty: after a comma at the end every file without an extension was a movie.
+    """
+    extensions = [x.strip().lstrip('.').lower() for x in re.split('[,;]', value)] if value else []
+    return [x for x in extensions if x]
 
 
 def from_str_list_lower(value: Optional[List[str]]) -> str:
@@ -195,7 +232,7 @@ def from_path(value: Optional[Path]) -> str:
 
 
 def to_regex_list(value: Optional[str]) -> List[Pattern]:
-    return [re.compile(x.strip()) for x in value.split(',')] if value else []
+    return [re.compile(x.strip()) for x in value.split(',') if x.strip()] if value else []
 
 
 def from_regex_list(value: Optional[List[Pattern]]) -> str:
@@ -232,7 +269,7 @@ def from_pattern(value: Optional[Pattern]) -> str:
 
 
 def to_site_list(value: Optional[str]) -> List[str]:
-    return [re.sub(r'[^a-z0-9]', '', x.strip().lower()) for x in value.split(',')] if value else []
+    return [re.sub(r'[^a-z0-9]', '', x.strip().lower()) for x in value.split(',') if x.strip()] if value else []
 
 
 def set_str(updater: ConfigUpdater, section: str, key: str, value: str) -> None:
@@ -262,7 +299,7 @@ field_info: Dict[str, Tuple[str, Optional[Callable[[Optional[str]], Any]], Optio
     'min_file_size': ('namer', to_int, from_int),
     'write_namer_log': ('namer', to_bool, from_bool),
     'write_namer_failed_log': ('namer', to_bool, from_bool),
-    'target_extensions': ('namer', to_str_list_lower, from_str_list_lower),
+    'target_extensions': ('namer', to_extension_list, from_str_list_lower),
     'update_permissions_ownership': ('namer', to_bool, from_bool),
     'set_dir_permissions': ('namer', to_int, from_int),
     'set_file_permissions': ('namer', to_int, from_int),
@@ -370,7 +407,10 @@ def from_config(config: ConfigUpdater, namer_config: NamerConfig) -> NamerConfig
             if new_value or not hasattr(namer_config, name):
                 type_converter_lambda: Optional[Callable[[Optional[str]], Any]] = info[1]
                 if type_converter_lambda:
-                    setattr(namer_config, name, type_converter_lambda(new_value))
+                    try:
+                        setattr(namer_config, name, type_converter_lambda(new_value))
+                    except (ValueError, re.error) as error:
+                        raise ValueError(f'namer.cfg: {name} = {new_value} can not be used: {error}') from error
                 else:
                     setattr(namer_config, name, new_value)
 

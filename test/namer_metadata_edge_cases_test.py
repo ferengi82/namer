@@ -14,6 +14,7 @@ import namer.metadataapi as metadataapi
 from namer.comparison_results import ComparisonResult, LookedUpFileInfo, Performer
 from namer.fileinfo import parse_file_name
 from namer.moviexml import parse_movie_xml_file, write_movie_xml_file
+from namer.videophash import PerceptualHash, imagehash
 from test.utils import sample_config
 
 
@@ -46,6 +47,47 @@ class MetadataEdgeCasesTest(unittest.TestCase):
 
     def test_two_different_matches_stay_undecided(self):
         self.assertIsNone(self._best(_result('named', 96, True, True, None), _result('exact', 20, False, False, 0)))
+
+    def _asked(self, file_name: str, phash: bool) -> list:
+        config = sample_config()
+        known = PerceptualHash()
+        known.duration, known.phash, known.oshash = 100, imagehash.hex_to_hash('8001020304050607'), '0' * 16
+        answer = mock.Mock(ok=False, status_code=404, text='', content=b'{}', headers={})
+        with mock.patch.object(metadataapi.Http, 'request', return_value=answer) as request:
+            metadataapi.match(parse_file_name(file_name, config), config, phash=known if phash else None)
+        return [call.args[1].rpartition('/')[2] for call in request.call_args_list]
+
+    def test_no_search_is_sent_twice(self):
+        for name, phash, expected in (('Site.22.01.03.Title.mp4', False, 8), ('Site.22.01.03.Title.mp4', True, 10), ('Site.22.01.03..mp4', True, 6)):
+            with self.subTest(name, phash=phash):
+                asked = self._asked(name, phash)
+                self.assertEqual(len(asked), expected)
+                self.assertEqual(len(set(asked)), expected)
+
+    def test_nothing_to_search_for(self):
+        """
+        Without any term ThePornDB answers with its latest scenes, and the sites of each were asked for as well.
+        """
+        self.assertEqual(self._asked('a.mp4', False), [])
+        self.assertEqual(self._asked('a.mp4', True), ['scenes?hash=8001020304050607&hashType=PHASH', 'movies?hash=8001020304050607&hashType=PHASH'])
+
+    def test_unusual_dates_and_separators(self):
+        config = sample_config()
+        for name, expected in {
+            'Site.22.01.03.mp4': ('Site', '2022-01-03', None),
+            'Site.22.13.03.Bad.Month.mp4': ('Site', None, 'Bad Month'),
+            'Site.22.02.30.No.Such.Day.mp4': ('Site', None, 'No Such Day'),
+            'Site.99.12.31.Old.mp4': ('Site', '1999-12-31', 'Old'),
+            'Site.1999.12.31.Old.mp4': ('Site', '1999-12-31', 'Old'),
+            'Site_2022_01_03_Some_Title.mp4': ('Site', '2022-01-03', 'Some Title'),
+            'Site_22.01.03_Some_Title.mp4': ('Site', '2022-01-03', 'Some Title'),
+            'Site.22.01.03.Some_Title.mp4': ('Site', '2022-01-03', 'Some_Title'),
+            'Site.22.01.03.Title.mp4': ('Site', '2022-01-03', 'Title'),
+        }.items():
+            with self.subTest(name):
+                parts = parse_file_name(name, config)
+                self.assertEqual((parts.site, parts.date, parts.name), expected)
+                self.assertEqual((parts.source_file_name, parts.extension), (name, 'mp4'))
 
     def test_own_nfo_can_be_read(self):
         config = sample_config()

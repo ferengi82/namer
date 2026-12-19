@@ -3,9 +3,9 @@ A file watching service to rename movie files and move them
 to relevant locations after match the file against the theporndb.
 """
 
+import contextlib
 import os
 import re
-import shutil
 import signal
 import sys
 import tempfile
@@ -16,19 +16,20 @@ from pathlib import Path
 from platform import system
 from queue import Queue
 from threading import Event, Thread
-from typing import NamedTuple, Optional
+from typing import List, NamedTuple, Optional, Tuple
 
 import schedule
 from loguru import logger
 from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent, FileSystemMovedEvent, PatternMatchingEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, is_relative_to, make_command_relative_to, move_command_files
+from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
 from namer.name_formatter import PartialFormatter
 from namer.namer import process_file
+from namer.unfinished import PART_SUFFIX, forget, keep_journal
 from namer.web.actions import warm_up_failed_files
 from namer.web.server import NamerWebServer
 
@@ -146,7 +147,7 @@ def retry_failed(namer_config: NamerConfig):
 
         target = file.target_directory.name if file.parsed_dir_name and file.target_directory else file.target_movie_file.name
         try:
-            shutil.move(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
+            move_file(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
             moved += 1
         except OSError as error:
             failed += 1
@@ -566,20 +567,56 @@ def return_work_dir_leftovers(config: NamerConfig):
     Entries left in the work dir by a namer that was stopped or killed while processing go back to the watch dir.
     namer never takes them up there, and refuses to start while they hold more than min_file_size: a restart loop
     (exit 255) that kept namer-usenet down for days. Nothing has been written to them in the work dir yet: they are
-    tagged only after moving on to the destination.
+    tagged only after moving on to the destination. A conversion cut off leaves its unfinished output, that is deleted.
     """
     work_dir, watch_dir = config.work_dir, config.watch_dir
     if not work_dir or not watch_dir or not work_dir.is_dir() or not watch_dir.is_dir() or work_dir == watch_dir:
         return
 
+    for part in list(work_dir.rglob(f'*{PART_SUFFIX}')):
+        logger.warning('Deleting the unfinished conversion {}', part)
+        with contextlib.suppress(OSError):
+            part.unlink()
+
     for entry in sorted(work_dir.iterdir()):
         target = free_path(watch_dir / entry.name)
         try:
-            shutil.move(entry, target)
+            move_file(entry, target)
         except OSError as error:
             logger.error('Could not return {} from the work dir: {}', entry, error)
             continue
         logger.warning('Returned {} from the work dir to {}', entry, target)
+
+
+def _state(part: Path) -> Optional[Tuple[int, int]]:
+    with contextlib.suppress(OSError):
+        stat = part.stat()
+        return stat.st_size, stat.st_mtime_ns
+
+    return None
+
+
+@logger.catch
+def delete_abandoned_parts(parts: List[Path], seconds: float = 60):
+    """
+    A namer killed while writing leaves an unfinished file as large as the movie. Only what does not change any more is
+    deleted: several namers may share a destination, and another one be writing it. If that only paused, it fails to
+    replace the movie and leaves it as it is.
+    """
+    before = {part: _state(part) for part in parts}
+    if not any(before.values()):
+        seconds = 0
+    if STOPPING.wait(seconds):
+        return
+
+    for part, state in before.items():
+        try:
+            if state and _state(part) == state:
+                part.unlink(missing_ok=True)
+                logger.warning('Deleted the unfinished file {}', part)
+            forget(part)
+        except OSError as error:
+            logger.warning('Could not delete the unfinished file {}: {}', part, error)
 
 
 def create_watcher(namer_watchdog_config: NamerConfig) -> MovieWatcher:
@@ -611,4 +648,9 @@ def main(config: NamerConfig):
     level = 'DEBUG' if config.debug else 'INFO'
     logger.add(sys.stdout, format=config.console_format, level=level, diagnose=config.diagnose_errors)
 
-    create_watcher(config).run()
+    # read first: the next line may move files already
+    left_over = keep_journal(config.database_path / 'namer_unfinished.json' if config.database_path else None)
+    watcher = create_watcher(config)
+    if left_over:
+        Thread(target=delete_abandoned_parts, args=(left_over,), daemon=True).start()
+    watcher.run()

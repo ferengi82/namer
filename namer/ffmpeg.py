@@ -7,6 +7,7 @@ See:  https://iso639-3.sil.org/code_tables/639/data/ for language codes.
 """
 
 import errno
+import hashlib
 import os
 import re
 import string
@@ -25,7 +26,31 @@ from loguru import logger
 from pathvalidate import ValidationError
 from PIL import Image
 
+from namer.unfinished import PART_SUFFIX, writing
 from namer.videophash.videophashstash import StashVideoPerceptualHash
+
+
+# The names of a language in ISO 639: two letters, and where there are two with three letters both of them. German is
+# 'ger' in most mkv files, and 'deu' in many mp4 files.
+_LANGUAGES = (
+    'sq alb sqi', 'hy arm hye', 'eu baq eus', 'my bur mya', 'zh chi zho', 'cs cze ces', 'nl dut nld', 'fr fre fra', 'ka geo kat',
+    'de ger deu', 'el gre ell', 'is ice isl', 'mk mac mkd', 'mi mao mri', 'ms may msa', 'fa per fas', 'ro rum ron', 'sk slo slk',
+    'bo tib bod', 'cy wel cym', 'en eng', 'es spa', 'it ita', 'pt por', 'ru rus', 'ja jpn', 'ko kor', 'pl pol', 'sv swe', 'da dan',
+    'no nor', 'fi fin', 'hu hun', 'tr tur', 'uk ukr', 'ar ara', 'he heb', 'hi hin', 'th tha', 'vi vie', 'id ind', 'bg bul', 'hr hrv',
+    'sr srp', 'sl slv', 'et est', 'lv lav', 'lt lit', 'ca cat',
+)  # fmt: skip
+_LANGUAGE_NAMES = {name: names.split()[0] for names in _LANGUAGES for name in names.split()}
+
+
+def _same_language(first: Optional[str], second: Optional[str]) -> bool:
+    """
+    Whether both name one language, whatever the country ('de-DE').
+    """
+    if not first or not second:
+        return False
+
+    one, other = (re.split('[-_]', name.strip().lower())[0] for name in (first, second))
+    return _LANGUAGE_NAMES.get(one, one) == _LANGUAGE_NAMES.get(other, other)
 
 
 @dataclass(init=False, repr=False, eq=True, order=False, unsafe_hash=True, frozen=False)
@@ -111,11 +136,14 @@ class FFProbeResults:
         return audios.index(stream) if stream in audios else -1
 
     def get_audio_stream(self, language_code: str) -> Optional[FFProbeStream]:
-        for result in self.__results:
-            if result.is_audio() and result.tags_language == language_code:
-                return result
+        """
+        The audio stream in that language, if there are several the default one of them.
+        """
+        streams = [result for result in self.__results if result.is_audio() and _same_language(result.tags_language, language_code)]
+        return next((stream for stream in streams if stream.disposition_default), streams[0] if streams else None)
 
-        return None
+    def is_only_default_audio(self, stream: FFProbeStream) -> bool:
+        return [result for result in self.__results if result.is_audio() and result.disposition_default] == [stream]
 
     def get_all_streams(self) -> List[FFProbeStream]:
         return self.__results
@@ -136,6 +164,9 @@ EVEN_SIZE_FILTER = 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0'
 
 # how ffmpeg reports that the disk or network share failed, it ends with success (0) all the same
 _READ_ERRORS = tuple(os.strerror(code) for code in (errno.EIO, errno.ESTALE, errno.ETIMEDOUT, errno.ENOTCONN, errno.ECONNRESET))
+# the disk is full (or the quota used up, or it can not be written to): no other way to convert helps against that. A
+# re-encoded movie could be small enough to fit, and would replace the original for no reason
+_WRITE_ERRORS = tuple(os.strerror(code) for code in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC), errno.EROFS))
 
 # containers of the mp4 family: they take text subtitles only as mov_text, and no attachments or data streams
 _MP4_FAMILY = {'.mp4', '.m4v', '.mov', '.3gp'}
@@ -175,13 +206,40 @@ def _convert_attempts(output: Path, probe: Optional[FFProbeResults] = None) -> L
     ]
 
 
-def _has_read_error(stderr: str) -> bool:
-    return any(line.rstrip().endswith(f': {message}') for line in stderr.splitlines() for message in _READ_ERRORS)
+def _has_disk_error(stderr: str) -> bool:
+    return any(line.rstrip().endswith(f': {message}') for line in stderr.splitlines() for message in _READ_ERRORS + _WRITE_ERRORS)
+
+
+# ffmpeg chooses the container by the extension, with PART_SUFFIX it has to be told
+_MUXERS = {
+    '.mp4': 'mp4', '.m4v': 'ipod', '.mov': 'mov', '.3gp': '3gp', '.mkv': 'matroska', '.webm': 'webm',
+    '.avi': 'avi', '.ts': 'mpegts', '.flv': 'flv', '.wmv': 'asf', '.mpg': 'mpeg', '.ogv': 'ogv',
+}  # fmt: skip
+
+
+def _random_name() -> str:
+    return ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
 
 
 def _temp_file_beside(file: Path) -> Path:
-    random = ''.join(choices(population=string.ascii_uppercase + string.digits, k=10))
-    return file.parent / f'{file.stem}_{random}{file.suffix}'
+    return file.parent / f'{file.stem}_{_random_name()}{file.suffix}'
+
+
+def part_of(target: Path) -> Path:
+    """
+    Where to write what replaces target once it is complete. The name follows from target's, so that the next run
+    overwrites what a killed one left over.
+    """
+    return target.with_name(hashlib.sha256(os.fsencode(target.name)).hexdigest()[:16] + PART_SUFFIX)
+
+
+def _part_file(output: Path) -> Tuple[Path, List[str]]:
+    """
+    Where to write what becomes output, and the arguments ffmpeg needs for that. A short name: the one of output plus
+    an extension could be too long.
+    """
+    muxer = _MUXERS.get(output.suffix.lower())
+    return (output.parent / f'{_random_name()}{PART_SUFFIX}', ['-f', muxer]) if muxer else (output, [])
 
 
 def _to_int(value: Any, default: int = -1) -> int:
@@ -301,14 +359,14 @@ class FFMpeg:
         given a mp4 input file and a desired language will return the position of that language among the file's
         audio streams (ffmpeg's 'a:N'). See: https://iso639-3.sil.org/code_tables/639/data/
 
-        Returns -1 if the stream can not be found or is already the default one.
+        Returns -1 if the stream can not be found or is already the only default one.
         """
 
         stream_index = -1
         probe = self.ffprobe(file)
         if probe:
             stream = probe.get_audio_stream(language)
-            if stream and not stream.disposition_default:
+            if stream and not probe.is_only_default_audio(stream):
                 stream_index = probe.get_audio_stream_position(stream)
 
         return stream_index
@@ -324,7 +382,7 @@ class FFMpeg:
         if stream < 0:
             return True
 
-        work_file = _temp_file_beside(mp4_file)
+        work_file, container = _part_file(_temp_file_beside(mp4_file))
         # fmt: off
         args = [
             '-i', str(mp4_file),
@@ -332,14 +390,18 @@ class FFMpeg:
             '-c', 'copy',  # don't re-encode anything.
             '-disposition:a', '0',  # mark all audio streams as not default
             f'-disposition:a:{stream}', 'default',  # mark this audio stream as default
+            *container,
             str(work_file),
         ]
         # fmt: on
-        success, stderr = self._run_ffmpeg(args)
-        if success:
-            work_file.replace(mp4_file)
-        else:
-            work_file.unlink(missing_ok=True)
+        with writing(work_file):
+            success, stderr = self._run_ffmpeg(args)
+            if success:
+                work_file.replace(mp4_file)
+            else:
+                work_file.unlink(missing_ok=True)
+
+        if not success:
             logger.warning('Could not update audio stream for {}', mp4_file)
             if stderr:
                 logger.error(stderr)
@@ -359,26 +421,29 @@ class FFMpeg:
         Copy the streams of source into the container given by output's extension, without re-encoding the video,
         and delete source if that worked. Tries to keep every stream first, then drops what the container can not
         take (subtitles, data, attachments), and at last converts the audio to aac. Never overwrites an existing output.
-        If source could not be read to its end (disk or network error) it is kept.
+        If source could not be read to its end (disk or network error), or output not be written (disk full), it is kept.
         """
         if output.exists():
             logger.warning('Will not convert {}, {} exists already', source, output)
             return False
 
         stderr = ''
+        part, container = _part_file(output)
         for attempt in _convert_attempts(output, self.ffprobe(source)):
             if 'libx264' in attempt or 'libvpx-vp9' in attempt:
                 logger.warning('{} can not be copied into {}, re-encoding the video, this takes a while', source, output.suffix)
             # +genpts: avi, flv and raw mpeg streams often lack timestamps, mp4 and mkv need them
-            args = ['-fflags', '+genpts', '-i', str(source), *attempt, str(output)]
-            success, stderr = self._run_ffmpeg(args)
-            if success and output.is_file() and output.stat().st_size > 0:
-                source.unlink()
-                return True
+            args = ['-fflags', '+genpts', '-i', str(source), *attempt, *container, str(part)]
+            with writing(part):
+                success, stderr = self._run_ffmpeg(args)
+                if success and part.is_file() and part.stat().st_size > 0:
+                    part.replace(output)
+                    source.unlink()
+                    return True
 
-            output.unlink(missing_ok=True)
+                part.unlink(missing_ok=True)
             logger.debug('ffmpeg {} failed for {}: {}', ' '.join(attempt), source, stderr)
-            if _has_read_error(stderr):
+            if _has_disk_error(stderr):
                 break
 
         logger.warning('Could not convert/clean {} to {}', source, output)
@@ -396,7 +461,7 @@ class FFMpeg:
 
         stderr = process.stderr.decode('UTF-8', errors='replace').strip()
         # after a read error ffmpeg finishes the file with what it got so far and returns 0: that must not replace the movie
-        return process.returncode == 0 and not _has_read_error(stderr), stderr
+        return process.returncode == 0 and not _has_disk_error(stderr), stderr
 
     def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False) -> Image.Image:
         input_args = {}

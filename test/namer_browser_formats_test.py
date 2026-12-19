@@ -2,11 +2,14 @@
 Real movies through the preview of the web interface and the conversion to mp4: what comes out must hold a picture.
 """
 
+import errno
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import List
+from unittest import mock
 
 import orjson
 from flask import Flask
@@ -136,6 +139,22 @@ class BrowserFormatsTest(unittest.TestCase):
                 video, audio = [stream for stream in self.streams(output) if stream['codec_type'] != 'data']
                 self.assertGreaterEqual(int(video['nb_read_frames']), 49)
                 self.assertEqual((video['codec_type'], audio['codec_type']), ('video', 'audio'))
+
+    def test_full_disk_is_no_reason_to_reencode(self):
+        """
+        The copy did not fit, the smaller re-encoded movie did: it replaced the original.
+        """
+        for code in (errno.ENOSPC, errno.EROFS):
+            for message in ('Error writing trailer: {}', '[out#0/mp4 @ 0x5] Error closing file: {}', 'av_interleaved_write_frame(): {}\nConversion failed!'):
+                with self.subTest(message.format(os.strerror(code))):
+                    movie, output = self.root / 'movie.mkv', self.root / 'movie.mp4'
+                    movie.write_bytes(b'x')
+                    ffmpeg = FFMpeg()
+                    with mock.patch.object(ffmpeg, 'ffprobe', return_value=None), mock.patch.object(ffmpeg, '_run_ffmpeg', return_value=(False, message.format(os.strerror(code)))) as run:
+                        self.assertFalse(ffmpeg.convert(movie, output))
+                    run.assert_called_once()
+                    self.assertTrue(movie.exists())
+                    self.assertFalse(output.exists())
 
     def test_converted_h264_is_still_copied(self):
         output = self.root / 'movie.mp4'
