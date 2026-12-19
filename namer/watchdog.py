@@ -88,14 +88,17 @@ def done_copying(file: Optional[Path]) -> bool:
 
     try:
         last = file.stat()
-        while time.time() - last.st_mtime < QUIET_SECONDS:
+        unchanged_since = time.monotonic()
+        # the time of change may lie in the future (kept by a download, clock of a NAS): then only the time it was seen
+        # unchanged tells, waiting for its age to pass blocked all files after it
+        while time.time() - last.st_mtime < QUIET_SECONDS and time.monotonic() - unchanged_since < QUIET_SECONDS:
             if STOPPING.is_set():
                 return False
             time.sleep(COPY_CHECK_SECONDS)
             current = file.stat()
-            if (current.st_size, current.st_mtime) == (last.st_size, last.st_mtime) and time.time() - current.st_mtime >= QUIET_SECONDS:
-                break
-            last = current
+            if (current.st_size, current.st_mtime) != (last.st_size, last.st_mtime):
+                last = current
+                unchanged_since = time.monotonic()
     except FileNotFoundError:
         return False
 
@@ -122,6 +125,7 @@ def handle(command: Command):
             logger.exception('Could not move {} to the failed dir', command.input_file)
 
 
+@logger.catch  # an error in a scheduled job would end namer
 def retry_failed(namer_config: NamerConfig):
     """
     Moves the contents from the failed dir to the watch dir to attempt reprocessing.
@@ -252,6 +256,7 @@ class MovieEventHandler(PatternMatchingEventHandler):
         self.__command_queue = command_queue
         self.__packs_reported = set()
 
+    @logger.catch  # an error here would end the observer thread: namer ran on, but never saw a new file again
     def on_any_event(self, event: FileSystemEvent):
         if isinstance(event, (FileModifiedEvent, FileAttribEvent)):
             return
@@ -357,6 +362,7 @@ class MovieWatcher:
         self.__started = False
         self.__stopped = False
         self.__terminating = False
+        self.__watch_dir_lost = False
         self.__namer_config = namer_config
         self.__src_path = namer_config.watch_dir
         self.__event_observer = PollingObserver(timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
@@ -389,6 +395,7 @@ class MovieWatcher:
             try:
                 while not self.__stopped and not self.__terminating:
                     schedule.run_pending()
+                    self.__keep_watching()
                     time.sleep(1)
                 self.stop()
             except KeyboardInterrupt:
@@ -447,9 +454,19 @@ class MovieWatcher:
         self.__event_observer.start()
         self.__worker_thread.start()
 
-        # touch all existing movie files.
+        self.__take_up_existing_files()
+
+    def __take_up_existing_files(self):
+        """
+        touch all existing movie files. One that vanishes meanwhile does not keep the others from being taken up.
+        """
+        files = []
         with suppress(FileNotFoundError):
             for file in self.__namer_config.watch_dir.rglob('**/*.*'):
+                files.append(file)
+
+        for file in files:
+            try:
                 file = file.resolve()
                 if not file.is_relative_to(self.__namer_config.watch_dir):
                     # a link pointing out of the watch dir: skipped, the files after it are still taken up
@@ -459,6 +476,34 @@ class MovieWatcher:
                 relative_path = str(file.relative_to(self.__namer_config.watch_dir))
                 if not self.__namer_config.ignored_dir_regex.search(relative_path) and is_interesting_movie(file, self.__namer_config) and done_copying(file):
                     self.__event_handler.prepare_file_for_processing(file)
+            except OSError as error:
+                logger.warning('Could not take up {}: {}', file, error)
+
+    def __keep_watching(self):
+        """
+        The observer gives up for good once the watch dir is gone for a moment (network share, remounted disk): watch
+        it again as soon as it is back.
+        """
+        if any(emitter.is_alive() for emitter in self.__event_observer.emitters):
+            return
+
+        if not self.__watch_dir_lost:
+            self.__watch_dir_lost = True
+            logger.error('The watch dir is gone, waiting for it to come back: {}', self.__src_path)
+
+        if not self.__src_path.is_dir():
+            return
+
+        try:
+            self.__event_observer.unschedule_all()
+            self.__schedule()
+        except OSError as error:
+            logger.warning('Could not watch {} again: {}', self.__src_path, error)
+            return
+
+        self.__watch_dir_lost = False
+        logger.info('The watch dir is back: {}', self.__src_path)
+        self.__take_up_existing_files()
 
     def terminate(self):
         """

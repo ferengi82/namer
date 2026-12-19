@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from platform import system
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import jsonpickle
 from loguru import logger
@@ -100,6 +100,20 @@ def free_path(path: Path) -> Path:
         number += 1
 
 
+def move_file(source: Path, target: Path):
+    """
+    shutil.move between file systems is a copy: when that fails (disk full, share gone) its half written target is
+    removed, it would pass for the movie later. The source is still there then.
+    """
+    existed = target.exists()
+    try:
+        shutil.move(source, target)
+    except OSError:
+        if not existed and source.is_file() and target.is_file():
+            target.unlink()
+        raise
+
+
 def move_command_files(target: Optional[Command], new_target: Path, is_auto: bool = True) -> Optional[Command]:
     if not target:
         return None
@@ -113,7 +127,7 @@ def move_command_files(target: Optional[Command], new_target: Path, is_auto: boo
         output = make_command(working_dir, target.config, is_auto=is_auto)
     else:
         working_file = free_path(Path(new_target) / target.target_movie_file.name)
-        shutil.move(target.target_movie_file, working_file)
+        move_file(target.target_movie_file, working_file)
         logger.info('Moving {} to {} for processing', target.target_movie_file, working_file)
         output = make_command(working_file, target.config, is_auto=is_auto)
 
@@ -283,9 +297,11 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
 
     # Create the new dir if needed and move the movie file to it.
     movie_name.parent.mkdir(exist_ok=True, parents=True)
-    shutil.move(command.target_movie_file, movie_name)
+    move_file(command.target_movie_file, movie_name)
     new_location = movie_name
-    movies.append(str(movie_name))
+    if str(movie_name) not in movies:
+        # renamed in place and named right already: listed twice, it was deleted as the duplicate of itself
+        movies.append(str(movie_name))
     kept_existing = False
 
     # Now that all files are in place we'll see if we intend to minimize duplicates
@@ -327,11 +343,11 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
             possible_log.unlink()
 
         # move directory contents
-        for file in command.target_directory.iterdir():
-            if file != command.target_movie_file:
-                dest_file = containing_dir / file.name
-                dest_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(file, dest_file)
+        for file in list(command.target_directory.iterdir()):
+            dest_file = containing_dir / file.name
+            if file != command.target_movie_file and not (dest_file.exists() and dest_file.samefile(file)):
+                # several scenes may share the directory: a cover.jpg must not replace the one of another scene
+                shutil.move(file, free_path(dest_file))
 
     if command.target_directory and containing_dir:
         set_permissions(containing_dir, command.config)
@@ -385,9 +401,12 @@ def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:
         return False
 
     sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_interesting_movie(file, config)}
+    return len(_without_samples(sizes, directory)) > 1
+
+
+def _without_samples(sizes: Dict[Path, int], directory: Path) -> Dict[Path, int]:
     largest = max(sizes.values(), default=0)
-    movies = [file for file, size in sizes.items() if size * 4 > largest or not SAMPLE.search(str(file.relative_to(directory)))]
-    return len(movies) > 1
+    return {file: size for file, size in sizes.items() if size * 4 > largest or not SAMPLE.search(str(file.relative_to(directory)))}
 
 
 def gather_target_files_from_dir(dir_to_scan: Path, config: NamerConfig) -> Iterable[Command]:
@@ -428,17 +447,15 @@ def __exact_command(target_movie_file: Path, target_dir: Optional[Path], config:
 
 def find_target_file(root_dir: Path, config: NamerConfig) -> Optional[Path]:
     """
-    returns largest matching file
+    The movie of a directory: of the preferred extension (order of target_extensions), and the largest of those.
+    Samples and files below min_file_size count only if there is nothing else: a small sample.mp4 beside the movie.mkv
+    was taken for the movie, and the directory was never processed.
     """
-    list_of_files = list(root_dir.rglob('**/*.*'))
-    file = None
-    if list_of_files:
-        for target_ext in config.target_extensions:
-            filtered = list(filter(lambda o, ext=target_ext: o.suffix and o.suffix.lower()[1:] == ext, list_of_files))
-            if not file and filtered:
-                file = max(filtered, key=lambda x: x.stat().st_size)
+    sizes = {file: file.stat().st_size for file in root_dir.rglob('*') if file.suffix.lower()[1:] in config.target_extensions and file.is_file()}
+    large_enough = {file: size for file, size in sizes.items() if is_interesting_movie(file, config)}
+    movies = _without_samples(large_enough or sizes, root_dir)
 
-    return file
+    return min(movies, key=lambda file: (config.target_extensions.index(file.suffix.lower()[1:]), -movies[file]), default=None)
 
 
 def make_command(input_file: Path, config: NamerConfig, nfo: bool = False, inplace: bool = False, uuid: Optional[str] = None, ignore_file_restrictions: bool = False, is_auto: bool = True) -> Optional[Command]:

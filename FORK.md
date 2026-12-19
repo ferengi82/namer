@@ -85,6 +85,13 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **phash 2-6 times as fast:** the built-in generator (`use_alt_phash_tool`) now makes bit by bit the same phashes as
   the videohashes tool and is the default. 10 minutes of 1080p: 1.7 s instead of 10 s on 32 cores, 6 s instead of 11 s
   on 4. An existing namer.cfg with `use_alt_phash_tool = False` keeps the old tool.
+- **Movies that got lost or were never processed:**
+  - Renaming in place with `preserve_duplicates = False` deleted a movie that had its right name already.
+  - A directory with a small `sample.mp4` beside the `movie.mkv` was never processed (or the sample was taken).
+  - After an error in an event, or when the watch dir was gone for a moment (network share), no new file was ever seen
+    again until a restart. A time of change in the future blocked all files after it.
+  - Other files (`cover.jpg`) of scenes sharing a directory replaced each other. A failed copy left half a movie.
+  - Two equal rows in the phash database made every later lookup of the file fail.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.

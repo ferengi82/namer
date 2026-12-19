@@ -315,5 +315,5 @@ def write_file_to_database(working_item: Path, phash: PerceptualHash):
 def search_file_in_database(working_item: Path) -> Optional[File]:
     item_stats = working_item.stat()
 
-    search_result = File.get(file_name=working_item.name, file_size=item_stats.st_size, file_time=item_stats.st_mtime)
-    return search_result
+    # not get(): that raises if the file was written twice, by the web ui and the watchdog at the same time
+    return File.select().filter(file_name=working_item.name, file_size=item_stats.st_size, file_time=item_stats.st_mtime).first()

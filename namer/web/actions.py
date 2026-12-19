@@ -359,7 +359,7 @@ def is_acceptable_file(file: Path, config: NamerConfig) -> bool:
     """
     Checks if a file belong to namer.
     """
-    return str(config.failed_dir) in str(file.resolve()) and file.is_file() and is_interesting_movie(file, config)
+    return is_relative_to(file, config.failed_dir) and file.is_file() and is_interesting_movie(file, config)
 
 
 def human_format(num):
