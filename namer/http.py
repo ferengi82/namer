@@ -1,4 +1,3 @@
-import fcntl
 import json
 import os
 import time
@@ -16,6 +15,11 @@ from requests_cache import CacheMixin
 from pyrate_limiter import Duration, Limiter, Rate
 from requests_ratelimiter import LimiterMixin, LimiterSession
 from requests_ratelimiter.buckets import HostBucketFactory
+
+try:
+    import fcntl
+except ImportError:  # windows: no flock, so rate_limit_file can not be shared there
+    fcntl = None  # type: ignore
 
 
 # Seconds to connect and to wait for each answer. Without them a server that
@@ -131,6 +135,9 @@ class SharedLimiter:
     @contextmanager
     def __locked(self):
         """The open file, locked, and what it holds"""
+        if fcntl is None:
+            raise OSError('this system has no file locks (flock)')
+
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o666)
         with os.fdopen(fd, 'r+', encoding='UTF-8') as handle:
             end = time.monotonic() + SharedLimiter.LOCK_SECONDS

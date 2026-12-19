@@ -7,6 +7,7 @@ from unittest import mock
 import requests
 from requests_ratelimiter import LimiterSession
 
+import namer.http
 from namer.configuration_utils import default_config
 from namer.http import REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE, TIMEOUT, CachedLimiterSession, Http, SharedLimiter, make_limiter
 
@@ -99,6 +100,9 @@ class CacheSessionTest(unittest.TestCase):
             session.close()
 
 
+NEEDS_FLOCK = unittest.skipIf(namer.http.fcntl is None, 'no flock on this system')
+
+
 class SharedLimiterTest(unittest.TestCase):
     def setUp(self):
         self.kept = Http.limiter, Http.session
@@ -106,6 +110,16 @@ class SharedLimiterTest(unittest.TestCase):
     def tearDown(self):
         Http.limiter, Http.session = self.kept
 
+    def test_without_flock_namer_counts_alone(self):
+        """windows has no fcntl: importing it unconditionally kept namer from starting there"""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(namer.http, 'fcntl', None):
+            path = Path(folder) / 'tpdb.json'
+            limiter = SharedLimiter(path, 2, 12)
+            self.assertTrue(limiter.try_acquire('api.theporndb.net'))
+            limiter.blocked('api.theporndb.net', 1)  # logged, nothing raised
+            self.assertFalse(path.exists())
+
+    @NEEDS_FLOCK
     def test_namers_naming_one_file_count_together(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'tpdb.json'
@@ -122,6 +136,7 @@ class SharedLimiterTest(unittest.TestCase):
             self.assertTrue(first.try_acquire('thumb.theporndb.net'))
             self.assertLess(time.monotonic() - start, 0.2)
 
+    @NEEDS_FLOCK
     def test_one_namer_alone_may_use_all_of_it(self):
         with tempfile.TemporaryDirectory() as folder:
             limiter = SharedLimiter(Path(folder) / 'tpdb.json', 12, 72)
@@ -131,6 +146,7 @@ class SharedLimiterTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 1)
             self.assertFalse(limiter.try_acquire('api.theporndb.net', blocking=False))
 
+    @NEEDS_FLOCK
     def test_a_429_pauses_every_namer(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'tpdb.json'
@@ -146,6 +162,7 @@ class SharedLimiterTest(unittest.TestCase):
         self.assertTrue(limiter.try_acquire('api.theporndb.net'))
         limiter.blocked('api.theporndb.net', 1)  # logged, nothing raised
 
+    @NEEDS_FLOCK
     def test_a_damaged_file_starts_over(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'tpdb.json'
@@ -153,6 +170,7 @@ class SharedLimiterTest(unittest.TestCase):
             self.assertTrue(SharedLimiter(path, 2, 12).try_acquire('api.theporndb.net'))
             self.assertIn('api.theporndb.net', path.read_text(encoding='UTF-8'))
 
+    @NEEDS_FLOCK
     def test_configure_with_a_file(self):
         with tempfile.TemporaryDirectory() as folder:
             Http.configure(12, 72, Path(folder) / 'tpdb.json')
@@ -172,6 +190,7 @@ class SharedLimiterTest(unittest.TestCase):
             cfg.write_text('[namer]\nrate_limit_file = /storage/shared/tpdb.json\n', encoding='UTF-8')
             self.assertEqual(default_config(cfg).rate_limit_file, Path('/storage/shared/tpdb.json'))
 
+    @NEEDS_FLOCK
     def test_a_429_through_http_pauses_the_others(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'tpdb.json'

@@ -173,6 +173,7 @@ class TerminateTest(unittest.TestCase):
             self.assertFalse(namer.watchdog.done_copying(config.work_dir / 'Site - 2022-01-02 - Title.mp4'))
             namer.watchdog.STOPPING.clear()
 
+    @unittest.skipIf(sys.platform == 'win32', 'windows kills a process at once instead of sending SIGTERM')
     def test_sigterm_stops_namer_at_once_when_idle(self):
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / 'run.py'
