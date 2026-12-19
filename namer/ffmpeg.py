@@ -41,6 +41,7 @@ class FFProbeStream:
     width: Optional[int] = None
     height: Optional[int] = None  # 720 1080 2160
     avg_frame_rate: Optional[float] = None  # average frames per second
+    pix_fmt: Optional[str] = None  # "yuv420p", "yuv420p10le", ...
 
     def __str__(self) -> str:
         data = self.to_dict()
@@ -141,10 +142,17 @@ def _convert_attempts(output: Path) -> List[List[str]]:
             ['-map', '0:V', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
         ]
 
+    if output.suffix.lower() == '.webm':
+        reencode = ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0', '-c:a', 'libopus']
+    else:
+        reencode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac']
+
     return [
         ['-map', '0', '-c', 'copy'],
         ['-map', '0:v', '-map', '0:a?', '-map', '0:s?', '-c', 'copy'],
         ['-map', '0:V', '-map', '0:a?', '-c', 'copy'],
+        # the container can not hold the codec (real video in mkv, h264 in webm, ...): re-encode
+        ['-map', '0:V', '-map', '0:a?', *reencode],
     ]
 
 
@@ -197,6 +205,7 @@ def _parse_ffprobe_output(ffprobe_out: Dict) -> Optional[FFProbeResults]:
         ff_stream.disposition_attached_pic = disposition.get('attached_pic') == 1
         ff_stream.disposition_default = disposition.get('default') == 1
         ff_stream.avg_frame_rate = _frame_rate(stream.get('avg_frame_rate'))
+        ff_stream.pix_fmt = stream.get('pix_fmt')
 
         output.append(ff_stream)
 
@@ -333,7 +342,7 @@ class FFMpeg:
 
         stderr = ''
         for attempt in _convert_attempts(output):
-            if 'libx264' in attempt:
+            if 'libx264' in attempt or 'libvpx-vp9' in attempt:
                 logger.warning('{} can not be copied into {}, re-encoding the video, this takes a while', source, output.suffix)
             # +genpts: avi, flv and raw mpeg streams often lack timestamps, mp4 and mkv need them
             args = ['-fflags', '+genpts', '-i', str(source), *attempt, str(output)]

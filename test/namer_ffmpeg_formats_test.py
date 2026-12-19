@@ -164,6 +164,34 @@ class FFMpegFormatsTest(unittest.TestCase):
             if results:
                 self.assertEqual(results.get_resolution(), 240)
 
+    def test_convert_reencodes_for_other_containers(self):
+        for target, video_codec in (('clip.webm', 'vp9'), ('clip.mkv', 'h264')):
+            with self.subTest(target), tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+                # neither webm nor mkv takes real video
+                source = _make_video(Path(tmpdir) / 'clip.rm', '-c:v', 'rv20', '-c:a', 'ac3')
+                output = Path(tmpdir) / target
+                self.assertTrue(FFMpeg().convert(source, output))
+                self.assertFalse(source.exists())
+                results = FFMpeg().ffprobe(output)
+                self.assertIsNotNone(results)
+                if results:
+                    video = results.get_default_video_stream()
+                    self.assertIsNotNone(video)
+                    if video:
+                        self.assertEqual(video.codec_name, video_codec)
+                    self.assertIsNotNone(results.get_default_audio_stream())
+
+    def test_pixel_format_is_read(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            file = _make_video(Path(tmpdir) / 'clip.mp4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p10le', '-c:a', 'aac')
+            results = FFMpeg().ffprobe(file)
+            self.assertIsNotNone(results)
+            if results:
+                video = results.get_default_video_stream()
+                self.assertIsNotNone(video)
+                if video:
+                    self.assertEqual(video.pix_fmt, 'yuv420p10le')
+
     def test_convert_never_overwrites(self):
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
             source = _make_video(Path(tmpdir) / 'clip.mkv', '-c:v', 'libx264', '-c:a', 'aac')
