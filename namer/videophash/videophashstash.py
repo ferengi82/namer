@@ -1,4 +1,5 @@
 import platform
+import shutil
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -53,6 +54,19 @@ class StashVideoPerceptualHash:
         logger.info(f'Calculating phash for file "{file}"')
         return self.__execute_stash_phash(file)
 
+    @staticmethod
+    def __ffmpeg_dir() -> Optional[Path]:
+        """
+        The directory of the installed ffmpeg and ffprobe. videohashes takes an ffmpeg from the path only if it was
+        built with certain options (--enable-libwebp ...), which Homebrew's is not, and then tries to download one from
+        an address that is gone. In its working directory it takes any.
+        """
+        ffmpeg, ffprobe = shutil.which('ffmpeg'), shutil.which('ffprobe')
+        if ffmpeg and ffprobe and Path(ffmpeg).parent == Path(ffprobe).parent:
+            return Path(ffmpeg).parent.absolute()
+
+        return None
+
     def __execute_stash_phash(self, file: Optional[Path] = None) -> Optional[PerceptualHash]:
         output = None
         if not self.__phash_path:
@@ -66,10 +80,10 @@ class StashVideoPerceptualHash:
         if file:
             # fmt: off
             args.extend([
-                '--video', str(file)
+                '--video', str(file.resolve())
             ])
 
-        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True) as process:
+        with subprocess.Popen(args, cwd=self.__ffmpeg_dir(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True) as process:
             stdout, stderr = process.communicate()
             stdout, stderr = stdout.strip(), stderr.strip()
 

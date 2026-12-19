@@ -81,6 +81,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   served raw, nor is h264 in 10 bit, 4:2:2 or 4:4:4, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
   mpeg4 part 2). Cover images, subtitles and data streams no longer break the remux; browser-ready audio is copied
   instead of re-encoded; aac from mpeg-ts gets `aac_adtstoasc` (the stream was empty before).
+- **phash with any ffmpeg:** the videohashes tool refused an installed ffmpeg built without certain options (Homebrew's
+  on macOS) and tried to download one from an address that is gone, so there was never a phash. It now uses the
+  installed one.
 - **phash:** a movie where one of the screenshots fails gets no phash (and may still match by name) instead of
   going to the failed dir with an exception.
 

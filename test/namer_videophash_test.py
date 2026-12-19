@@ -2,11 +2,13 @@
 Test namer_videophash.py
 """
 
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from loguru import logger
@@ -53,7 +55,26 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
                 self.assertEqual(res.oshash, expected_oshash)
                 self.assertEqual(res.duration, expected_duration)
 
-    @pytest.mark.skipif(sys.platform == 'darwin', reason='Broken on macOS')
+    @pytest.mark.skipif(sys.platform == 'win32', reason='needs shell scripts')
+    def test_stash_phash_with_any_ffmpeg(self):
+        """
+        videohashes refuses an ffmpeg on the path built without certain options (Homebrew's), it has to be used anyway.
+        """
+        source = Path(__file__).resolve().parent / 'Site.22.01.01.painful.pun.XXX.720p.xpost.mp4'
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            for tool in ('ffmpeg', 'ffprobe'):
+                script = Path(tmpdir) / tool
+                # called without a job it tells its build options: none of those asked for
+                script.write_text(f'#!/bin/sh\nif [ $# -eq 0 ]; then echo "{tool} version 9.1"; exit 1; fi\nexec "{shutil.which(tool)}" "$@"\n', encoding='UTF-8')
+                script.chmod(0o755)
+            # no way out: a download must not hide a failure
+            with patch.dict(os.environ, {'PATH': tmpdir, 'HTTPS_PROXY': 'http://127.0.0.1:9'}):
+                res = StashVideoPerceptualHash().get_hashes(source)
+
+        self.assertIsNotNone(res)
+        if res:
+            self.assertEqual(res.phash, imagehash.hex_to_hash('88982eebd3552d9c'))
+
     def test_get_stash_phash(self):
         """
         Test phash calculation.
