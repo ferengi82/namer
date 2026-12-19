@@ -10,7 +10,7 @@ from unittest.mock import patch, MagicMock
 
 from flask import Flask
 
-from namer.ffmpeg import FFProbeFormat, FFProbeResults, FFProbeStream
+from namer.ffmpeg import EVEN_SIZE_FILTER, FFProbeFormat, FFProbeResults, FFProbeStream
 from namer.web.routes.stream import _codec_args, _plays_natively, get_routes
 from test.utils import sample_config
 
@@ -218,6 +218,8 @@ class StreamCodecChoiceTests(unittest.TestCase):
     def test_other_codecs_are_reencoded(self):
         args = _codec_args(self._probe('wmv2', 'wmav2'))
         self.assertEqual(args[args.index('-c:v') + 1], 'libx264')
+        # x264 refuses an odd width or height
+        self.assertEqual(args[args.index('-vf') + 1], EVEN_SIZE_FILTER)
         self.assertEqual(args[args.index('-c:a') + 1], 'aac')
         self.assertNotIn('aac_adtstoasc', args)
 

@@ -2,10 +2,13 @@
 Tests stream info and container conversion for formats other than mp4.
 """
 
+import errno
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from loguru import logger
 
@@ -191,6 +194,39 @@ class FFMpegFormatsTest(unittest.TestCase):
                 self.assertIsNotNone(video)
                 if video:
                     self.assertEqual(video.pix_fmt, 'yuv420p10le')
+
+    def test_convert_odd_frame_size(self):
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            for suffix, codec in (('.flv', 'flv1'), ('.mkv', 'ffv1')):
+                source = _make_video(Path(tmpdir) / f'odd{suffix}', '-vf', 'crop=301:201:0:0:exact=1', '-c:v', codec, '-pix_fmt', 'yuv420p', '-c:a', 'libmp3lame', '-ar', '44100')
+                probe = FFMpeg().ffprobe(source)
+                self.assertEqual(probe.get_resolution() if probe else None, 201)
+                output = source.with_name(f'{codec}.mp4')
+                self.assertTrue(FFMpeg().convert(source, output))
+                probe = FFMpeg().ffprobe(output)
+                self.assertEqual(probe.get_resolution() if probe else None, 200)
+
+    def test_read_error_keeps_the_source(self):
+        """
+        ffmpeg returns 0 after a read error of the disk, the output then ends in the middle of the movie.
+        """
+
+        def fails_to_read(cmd, **_):
+            Path(cmd[-1]).write_bytes(b'first part of the movie')
+            runs.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stderr=f'[in#0/flv @ 0x55] Error during demuxing: {os.strerror(errno.EIO)}\n'.encode())
+
+        runs: list = []
+        with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+            source = Path(tmpdir) / 'movie.flv'
+            source.write_bytes(b'the whole movie')
+            with patch('namer.ffmpeg.subprocess.run', fails_to_read):
+                self.assertFalse(FFMpeg().convert(source, source.with_suffix('.mkv')))
+                self.assertFalse(FFMpeg().attempt_fix_corrupt(source))
+            self.assertEqual(source.read_bytes(), b'the whole movie')
+            self.assertEqual(list(Path(tmpdir).iterdir()), [source])
+            # no use in trying the other ways, re-encoding least of all
+            self.assertEqual(len(runs), 2)
 
     def test_convert_never_overwrites(self):
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:

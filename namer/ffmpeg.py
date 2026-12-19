@@ -6,6 +6,8 @@ code if there are more than one audio streams and if they are correctly labeled.
 See:  https://iso639-3.sil.org/code_tables/639/data/ for language codes.
 """
 
+import errno
+import os
 import re
 import string
 import subprocess
@@ -128,6 +130,12 @@ class FFProbeResults:
         return None
 
 
+# h264 in 4:2:0 needs an even width and height: cuts off the odd pixel column or row, if there is one
+EVEN_SIZE_FILTER = 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0'
+
+# how ffmpeg reports that the disk or network share failed, it ends with success (0) all the same
+_READ_ERRORS = tuple(os.strerror(code) for code in (errno.EIO, errno.ESTALE, errno.ETIMEDOUT, errno.ENOTCONN, errno.ECONNRESET))
+
 # containers of the mp4 family: they take text subtitles only as mov_text, and no attachments or data streams
 _MP4_FAMILY = {'.mp4', '.m4v', '.mov', '.3gp'}
 
@@ -139,13 +147,13 @@ def _convert_attempts(output: Path) -> List[List[str]]:
             ['-map', '0:v', '-map', '0:a?', '-c', 'copy'],
             ['-map', '0:V', '-map', '0:a?', '-c:v', 'copy', '-c:a', 'aac'],
             # the container can not hold the video codec (flv1, vp6, wmv, msmpeg4, ...): re-encode, slow but it plays
-            ['-map', '0:V', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
+            ['-map', '0:V', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-vf', EVEN_SIZE_FILTER, '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
         ]
 
     if output.suffix.lower() == '.webm':
         reencode = ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0', '-c:a', 'libopus']
     else:
-        reencode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac']
+        reencode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-vf', EVEN_SIZE_FILTER, '-pix_fmt', 'yuv420p', '-c:a', 'aac']
 
     return [
         ['-map', '0', '-c', 'copy'],
@@ -154,6 +162,10 @@ def _convert_attempts(output: Path) -> List[List[str]]:
         # the container can not hold the codec (real video in mkv, h264 in webm, ...): re-encode
         ['-map', '0:V', '-map', '0:a?', *reencode],
     ]
+
+
+def _has_read_error(stderr: str) -> bool:
+    return any(line.rstrip().endswith(f': {message}') for line in stderr.splitlines() for message in _READ_ERRORS)
 
 
 def _temp_file_beside(file: Path) -> Path:
@@ -335,6 +347,7 @@ class FFMpeg:
         Copy the streams of source into the container given by output's extension, without re-encoding the video,
         and delete source if that worked. Tries to keep every stream first, then drops what the container can not
         take (subtitles, data, attachments), and at last converts the audio to aac. Never overwrites an existing output.
+        If source could not be read to its end (disk or network error) it is kept.
         """
         if output.exists():
             logger.warning('Will not convert {}, {} exists already', source, output)
@@ -353,6 +366,8 @@ class FFMpeg:
 
             output.unlink(missing_ok=True)
             logger.debug('ffmpeg {} failed for {}: {}', ' '.join(attempt), source, stderr)
+            if _has_read_error(stderr):
+                break
 
         logger.warning('Could not convert/clean {} to {}', source, output)
         if stderr:
@@ -367,19 +382,24 @@ class FFMpeg:
         except OSError as error:
             return False, str(error)
 
-        return process.returncode == 0, process.stderr.decode('UTF-8', errors='replace').strip()
+        stderr = process.stderr.decode('UTF-8', errors='replace').strip()
+        # after a read error ffmpeg finishes the file with what it got so far and returns 0: that must not replace the movie
+        return process.returncode == 0 and not _has_read_error(stderr), stderr
 
     def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False) -> Image.Image:
         input_args = {}
         if use_gpu:
             input_args['hwaccel'] = 'auto'
+        else:
+            # several run at once: as fast as one thread per core, with half the memory for a 4k movie
+            input_args['threads'] = 4
 
         # fmt: off
         out, _ = (
             ffmpeg
             .input(file, ss=screenshot_time, **input_args)
             .filter('scale', screenshot_width, -2)
-            .output('pipe:', vframes=1, format='apng')
+            .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp')
             .run(quiet=True, capture_stdout=True, cmd=self.__ffmpeg_cmd)
         )
         out = BytesIO(out)

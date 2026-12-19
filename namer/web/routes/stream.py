@@ -16,7 +16,7 @@ from flask import Blueprint, Response, abort, request, send_file, stream_with_co
 from loguru import logger
 
 from namer.configuration import NamerConfig
-from namer.ffmpeg import FFProbeResults, FFProbeStream
+from namer.ffmpeg import EVEN_SIZE_FILTER, FFProbeResults, FFProbeStream
 
 
 # only answers for streams made by ffmpeg carry it: seconds of the whole movie
@@ -50,7 +50,7 @@ def _codec_args(probe: Optional[FFProbeResults]) -> List[str]:
     if video is None or _browser_decodes(video, _BROWSER_VIDEO_CODECS):
         args += ['-c:v', 'copy']
     else:
-        args += ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p']
+        args += ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-vf', EVEN_SIZE_FILTER, '-pix_fmt', 'yuv420p']
 
     if audio is not None and audio.codec_name in _BROWSER_AUDIO_CODECS:
         args += ['-c:a', 'copy']
