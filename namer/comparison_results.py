@@ -490,4 +490,7 @@ class ComparisonResults:
             return None
 
         named = [result for result in matches if result.is_name_match()]
-        return fitting[0] if not named or fitting[0] in named else None
+        if not named or fitting[0] in named or (not self.fileinfo.site and fitting[0].date_match):
+            return fitting[0]
+
+        return None

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePath
-from typing import List, Match, Optional, Pattern
+from typing import List, Match, Optional, Pattern, Tuple
 
 from loguru import logger
 
@@ -133,7 +133,13 @@ def parser_config_to_regex(tokens: str) -> Pattern[str]:
 def _to_date(year: str, month: str, day: str) -> Optional[str]:
     """
     As ThePornDB writes it, None if there is no such day. Two digits of a year still to come are from the last century.
+    Before 1970 there is hardly any scene: then it is the day, and the year comes last.
     """
+    if len(year) == 2 and (date.today().year + 1) % 100 < int(year) < 70 and len(day) == 2:
+        day_first = _to_date('20' + day, month, year) if int(day) <= (date.today().year + 1) % 100 else None
+        if day_first:
+            return day_first
+
     if len(year) == 2:
         year = ('19' if int(year) > (date.today().year + 1) % 100 else '20') + year
 
@@ -157,6 +163,53 @@ def _match_name(regex: Pattern[str], filename: str) -> Optional[Match[str]]:
     return match
 
 
+_FULL_DATE = re.compile(
+    r'[(\[]?(?<!\d)(?:(?P<year>(?:19|20)\d\d)[.\-_ ]{1,3}(?P<month>\d\d)[.\-_ ]{1,3}(?P<day>\d\d)'
+    r'|(?P<first>\d\d)[.\-_ ]{1,3}(?P<second>\d\d)[.\-_ ]{1,3}(?P<last>(?:19|20)\d\d))(?!\d)[)\]]?'
+)
+
+
+def _find_date(stem: str) -> Tuple[Optional[str], str, str]:
+    """
+    The first date with a year of four digits, and what is before and after it. The day comes before the month, unless
+    there is no such month.
+    """
+    for found in _FULL_DATE.finditer(stem):
+        year, month, day, first, second, last = found.group('year', 'month', 'day', 'first', 'second', 'last')
+        day_found = _to_date(year, month, day) if year else _to_date(last, second, first) or _to_date(last, first, second)
+        if day_found and int(day_found[:4]) <= date.today().year + 1:
+            return day_found, stem[: found.start()], stem[found.end() :]
+
+    return None, stem, ''
+
+
+def _parse_around_date(regex: Pattern[str], match: Optional[Match[str]], path: PurePath) -> Tuple[Optional[Match[str]], Optional[str], Optional[str]]:
+    """
+    The pattern expects the date between site and title. Where it is elsewhere, the name is parsed without it.
+    Returns the match, the date, and the title if the date is in front (then no site is known).
+    """
+    groups = match.groupdict() if match else {}
+    if groups.get('year'):
+        # date at the end: all before it was taken for the site. Up to three words may well be one.
+        site = groups.get('site') or ''
+        if not groups.get('name') and (' - ' in site or len(re.findall(r'[^\W_]+', site)) > 3):
+            inner = _match_name(regex, site + path.suffix)
+            if inner and inner.groupdict().get('name'):
+                return inner, _to_date(groups['year'], groups['month'], groups['day']), None
+
+        return match, None, None
+
+    found, before, after = _find_date(path.stem)
+    if not found:
+        return match, None, None
+
+    if not re.search(r'[^\W_]', before):
+        return match, found, after.strip('.-_ ')
+
+    inner = _match_name(regex, f'{before.rstrip(".-_ ")} {after.strip(".-_ ")}'.rstrip() + path.suffix)
+    return (inner, found, None) if inner else (match, None, None)
+
+
 def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     """
     Given an input name of the form site-yy.mm.dd-some.name.part.1.XXX.2160p.mp4,
@@ -169,8 +222,12 @@ def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     file_name_parts.extension = path.suffix[1:]
     file_name_parts.source_file_name = filename
     file_name_parts.source_file_stem = path.stem
-    match = _match_name(regex, filename)
-    if match:
+    match, found_date, title = _parse_around_date(regex, _match_name(regex, filename), path)
+    if title is not None:
+        file_name_parts.date = found_date
+        file_name_parts.name = name_cleaner(title, namer_config.re_cleanup) or None
+    elif match:
+        file_name_parts.date = found_date
         if match.groupdict().get('year'):
             file_name_parts.date = _to_date(match.group('year'), match.group('month'), match.group('day'))
 

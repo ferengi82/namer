@@ -21,8 +21,9 @@ def scene(name: str, duration: Optional[int], site: bool = True, date: bool = Fa
 
 
 class RuntimeDecides(unittest.TestCase):
-    def found(self, file_duration: Optional[int], *results: ComparisonResult) -> Optional[str]:
+    def found(self, file_duration: Optional[int], *results: ComparisonResult, site: Optional[str] = 'Site') -> Optional[str]:
         info = FileInfo()
+        info.site = site
         info.hashes = return_perceptual_hash(file_duration, '8001020304050607', 'a' * 16) if file_duration else None
         found = {match.looked_up.name if match else None for match in (ComparisonResults(order, info).get_match() for order in (list(results), list(reversed(results))))}
         self.assertEqual(len(found), 1, 'the order of the results must not matter')
@@ -58,6 +59,12 @@ class RuntimeDecides(unittest.TestCase):
         self.assertIsNone(self.found(1189, scene('Other', 1189, site=False), scene('Blonde Fun', None, distance=None, **named)))
         self.assertIsNone(self.found(1748, scene('A', 1748, site=False, name_match=100.0), scene('B', 1773, distance=None, **named)))
         self.assertEqual(self.found(1748, scene('A', 1748, **named), scene('B', 1773, distance=None, **named)), 'A')
+
+    def test_file_name_without_a_site(self):
+        # then every site fits, and only date and title can speak for another scene
+        fitting, other = scene('A', 2065, date=True, name_match=90.0), scene('B', None, date=True, name_match=95.0, distance=None)
+        self.assertEqual(self.found(2065, fitting, other, site=None), 'A')
+        self.assertIsNone(self.found(2065, scene('A', 2065, name_match=90.0), other, site=None))
 
     def test_a_scene_that_does_not_match_is_never_chosen(self):
         self.assertIsNone(self.found(2065, scene('A', 1000), scene('B', 900), scene('Similar', 2065, distance=4)))

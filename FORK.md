@@ -172,6 +172,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   with the exact phash of the file, the site in the file name decides. Without exactly one such site it stays undecided.
 - **Phash of an unrelated scene:** ThePornDB lists the phash of some movies under a second, unrelated scene, and nothing was
   decided. Now the scene whose site and title are in the file name is taken, unless the file name also fits another one.
+- **Dates anywhere in the name:** a date in front (`2020.01.18 - Title`), at the end, in brackets or with the day first
+  (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020").
 - **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
   the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
   site, date and title in the file name are those of another match.
