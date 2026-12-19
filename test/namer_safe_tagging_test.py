@@ -130,9 +130,14 @@ class SafeTaggingTest(unittest.TestCase):
 
     @staticmethod
     def _copy(source, target, count, offset_src, offset_dst) -> int:
+        # like the real one it leaves the positions alone, else the buffers of the files would be at the wrong place
+        positions = [(file, os.lseek(file, 0, os.SEEK_CUR)) for file in (source, target)]
         os.lseek(source, offset_src, os.SEEK_SET)
         os.lseek(target, offset_dst, os.SEEK_SET)
-        return os.write(target, os.read(source, count))
+        written = os.write(target, os.read(source, count))
+        for file, position in positions:
+            os.lseek(file, position, os.SEEK_SET)
+        return written
 
     def test_movie_data_moves_by_whole_blocks(self):
         """Only then can the file system (zfs, btrfs, xfs) take the blocks over instead of writing them again."""
