@@ -141,7 +141,12 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Phash of movies with an embedded poster:** the built-in generator took the poster for the movie, and found no phash.
   It is three to four times as fast as the videohashes tool (4k 30 -> 9 s, 1080p 17 -> 4 s, with the same phashes), and
   starts at most 16 processes, 8 for movies larger than 4k.
+- **Phash of movies whose sound goes on after the picture:** the last screenshots were empty and there was no phash. The
+  built-in generator then uses the length of the picture. Where it worked before, the phash is the same as before. It
+  also helps out when the videohashes tool (`use_alt_phash_tool = False`) finds no phash.
 - **Hashes of movies under 180 seconds** are not sent, ThePornDB refuses them.
+- **One scene under several sites:** when ThePornDB lists a scene (same title, date and type) under several sites, all
+  with the exact phash of the file, the site in the file name decides. Without exactly one such site it stays undecided.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.
@@ -153,6 +158,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 
 ## Performance
 
+- **Waiting for other files** (`extra_sleep_time`, with `del_other_files`): movies that arrive together wait together.
+  Before, each waited its 30 seconds after the one before it, 56 movies for 28 minutes. A stop no longer waits for it.
 - **Watch dir polling** every `watch_poll_seconds` (new, default 10, in `[watchdog]`) instead of every second; one scan
   of a watch dir with about 8,200 entries took 0.76 s.
 - **Tagging:** mutagen moves the movie data in 16 MiB steps instead of 1 MiB when tags grow: about 59 s down to 14 s

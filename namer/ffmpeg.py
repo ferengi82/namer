@@ -262,6 +262,20 @@ def _frame_rate(value: Any) -> Optional[float]:
     return numer_value / denom_value if numer_value and denom_value else None
 
 
+def _stream_duration(stream: dict) -> float:
+    """mkv holds the length of a stream only in a tag, DURATION or DURATION-eng: 01:57:43.055000000"""
+    duration = _to_float(stream.get('duration'))
+    if duration > 0:
+        return duration
+
+    for key, value in (stream.get('tags') or {}).items():
+        found = re.fullmatch(r'(\d+):(\d\d):(\d\d(?:\.\d+)?)', str(value).strip()) if key.upper().startswith('DURATION') else None
+        if found:
+            return int(found[1]) * 3600 + int(found[2]) * 60 + float(found[3])
+
+    return duration
+
+
 def _parse_ffprobe_output(ffprobe_out: Dict) -> Optional[FFProbeResults]:
     """
     ffprobe leaves out any value it does not know (or writes 'N/A'), depending on container and codec.
@@ -278,7 +292,7 @@ def _parse_ffprobe_output(ffprobe_out: Dict) -> Optional[FFProbeResults]:
         ff_stream.codec_type = stream['codec_type']
         ff_stream.index = _to_int(stream.get('index'))
         ff_stream.sample_rate = _to_int(stream.get('sample_rate'))
-        ff_stream.duration = _to_float(stream.get('duration'))
+        ff_stream.duration = _stream_duration(stream)
         ff_stream.height = _to_int(stream.get('height'))
         ff_stream.width = _to_int(stream.get('width'))
         ff_stream.tags_language = (stream.get('tags') or {}).get('language')

@@ -365,7 +365,12 @@ def calculate_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash]
             return return_perceptual_hash(search_result.duration, search_result.phash, search_result.oshash)
 
     vph = config.vph_alt if config.use_alt_phash_tool else config.vph
-    phash = vph.get_hashes(file, max_workers=config.max_ffmpeg_workers, use_gpu=config.use_gpu if config.use_gpu else False)
+    options = {'max_workers': config.max_ffmpeg_workers, 'use_gpu': bool(config.use_gpu)}
+    phash = vph.get_hashes(file, **options)
+    if not phash and not config.use_alt_phash_tool:
+        # the built-in generator also reads movies whose sound goes on after the picture has ended
+        logger.info('No phash by the videohashes tool, trying the built-in generator')
+        phash = config.vph_alt.get_hashes(file, **options)
 
     if phash and config.use_database:
         write_file_to_database(file, phash)

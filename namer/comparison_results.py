@@ -430,4 +430,17 @@ class ComparisonResults:
                         match = None
                     elif not match.is_super_match() and not match.is_phash_match() and potential.name_match > match.name_match:
                         match = None
-        return match
+        return match or self.__same_scene_on_several_sites()
+
+    def __same_scene_on_several_sites(self) -> Optional[ComparisonResult]:
+        """
+        ThePornDB lists some scenes under several sites, each with the exact phash of the file. When they are one scene
+        (title, date and type), and the file name names exactly one of these sites, that one is meant.
+        """
+        matches = [result for result in self.results or [] if result.is_match()]
+        scenes = {(re.sub(r'[\W_]+', '', result.looked_up.name or '').casefold(), result.looked_up.date, result.looked_up.type) for result in matches}
+        if len(scenes) != 1 or not all(scenes.pop()) or not all(result.is_phash_match() for result in matches):
+            return None
+
+        named = [result for result in matches if result.site_match]
+        return named[0] if len(named) == 1 else None

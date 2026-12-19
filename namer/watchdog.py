@@ -21,7 +21,8 @@ from typing import List, NamedTuple, Optional, Tuple
 import schedule
 from loguru import logger
 from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent, FileSystemMovedEvent, PatternMatchingEventHandler
-from watchdog.observers.polling import PollingObserver
+from watchdog.observers.api import BaseObserver
+from watchdog.observers.polling import PollingEmitter
 
 from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
@@ -241,6 +242,25 @@ def is_fs_case_sensitive():
         return not Path(tmp_file.name.lower()).is_file()
 
 
+class NoticingEmitter(PollingEmitter):
+    """Notes on each event when it was seen: the events are worked off one after the other, some much later."""
+
+    def queue_event(self, event: FileSystemEvent) -> None:
+        event.noticed = time.time()  # type: ignore[attr-defined]
+        super().queue_event(event)
+
+
+def _extra_wait(file: Path, noticed: float, seconds: float) -> float:
+    """
+    What is left of the extra seconds. They count from the moment the movie was seen complete, so movies that arrived
+    together wait together (one after the other, 56 of them kept namer-usenet waiting for 28 minutes).
+    """
+    now = time.time()
+    stat = file.stat()
+    complete = min(max(noticed, stat.st_ctime, stat.st_mtime + QUIET_SECONDS), now)  # clocks of a NAS may be ahead
+    return max(complete + seconds - now, 0)
+
+
 class MovieEventHandler(PatternMatchingEventHandler):
     """
     When a new movie file is detected, this class handles the event,
@@ -293,7 +313,13 @@ class MovieEventHandler(PatternMatchingEventHandler):
 
         # Extra wait time in case other files are copied in as well.
         if self.__namer_config.del_other_files:
-            time.sleep(self.__namer_config.extra_sleep_time)
+            try:
+                wait = _extra_wait(path, getattr(event, 'noticed', time.time()), self.__namer_config.extra_sleep_time)
+            except FileNotFoundError:
+                return  # taken away meanwhile
+
+            if STOPPING.wait(wait):
+                return  # left for the next start
 
         if self.__namer_config.queue_limit > 0:
             while self.__command_queue.qsize() >= self.__namer_config.queue_limit:
@@ -366,7 +392,7 @@ class MovieWatcher:
         self.__watch_dir_lost = False
         self.__namer_config = namer_config
         self.__src_path = namer_config.watch_dir
-        self.__event_observer = PollingObserver(timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
+        self.__event_observer = BaseObserver(NoticingEmitter, timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
         self.__webserver: Optional[NamerWebServer] = None
         self.__command_queue: Queue = Queue(maxsize=self.__namer_config.queue_limit)
         self.__worker_thread: Thread = Thread(target=self.__processing_thread, daemon=True)

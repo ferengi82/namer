@@ -42,19 +42,32 @@ class VideoPerceptualHash:
         if not probe:
             return data
 
+        video = probe.get_default_video_stream()
         if not max_workers:
-            video = probe.get_default_video_stream()
             max_workers = default_workers(video.width or 0, video.height or 0) if video else default_workers(0, 0)
 
         # rounded as Stash does it: the screenshots have to be of the same moments
-        duration = int(Decimal(probe.get_format().duration * 100).quantize(0, ROUND_HALF_UP)) / 100
+        duration = self.__rounded(probe.get_format().duration)
         phash = self.get_phash(file, duration, max_workers, use_gpu)
+        if not phash and video and 0 < video.duration < self.__last_screenshot(duration) + 1:
+            # The sound goes on after the picture has ended (by hours in some files), so the last screenshots are empty.
+            # The length of the picture gives the phash ThePornDB knows such movies by, together with the length of the file.
+            phash = self.get_phash(file, self.__rounded(video.duration), max_workers, use_gpu)
+
         if phash:
             file_oshash = self.get_oshash(file)
 
             data = return_perceptual_hash(duration, phash, file_oshash)
 
         return data
+
+    @staticmethod
+    def __rounded(duration: float) -> float:
+        return int(Decimal(duration * 100).quantize(0, ROUND_HALF_UP)) / 100
+
+    def __last_screenshot(self, duration: float) -> float:
+        chunk_count = self.__columns * self.__rows
+        return 0.05 * duration + (chunk_count - 1) * (0.9 * duration) / chunk_count
 
     def get_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> Optional[imagehash.ImageHash]:
         stat = file.stat()
