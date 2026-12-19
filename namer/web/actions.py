@@ -46,7 +46,7 @@ def get_failed_files(config: NamerConfig) -> List[Dict]:
     Get failed files to rename.
     """
     commands = list(gather_target_files_from_dir(config.failed_dir, config))
-    files = [command_to_file_info(command, config) for command in commands]
+    files = commands_to_file_infos(commands, config)
 
     # forget files no longer there
     movies = {command.target_movie_file for command in commands}
@@ -71,11 +71,25 @@ def get_queued_files(queue: Queue, config: NamerConfig, queue_limit: int = 100) 
     Get queued files.
     """
     queue_items = list(queue.queue)[:queue_limit]
-    return list(map(lambda x: command_to_file_info(x, config), filter(lambda i: i is not None, queue_items)))
+    return commands_to_file_infos([item for item in queue_items if item is not None], config)
 
 
 def get_queue_size(queue: Queue) -> int:
     return queue.qsize()
+
+
+def commands_to_file_infos(commands: List[Command], config: NamerConfig) -> List[Dict]:
+    """
+    Leaves out files moved or deleted since they were listed, one of them must not take down the whole page.
+    """
+    files = []
+    for command in commands:
+        try:
+            files.append(command_to_file_info(command, config))
+        except FileNotFoundError:
+            logger.debug('No longer there: {}', command.target_movie_file)
+
+    return files
 
 
 def command_to_file_info(command: Command, config: NamerConfig) -> Dict:
@@ -198,6 +212,9 @@ def get_phash_results(file: str, search_type: SearchType, config: NamerConfig) -
         return {}
 
     phash = calculate_phash(phash_file, config)
+    if not phash:
+        # a search without a condition answers with any scenes
+        return {'file': file, 'files': []}
 
     responses = {}
     if search_type == SearchType.ANY or search_type == SearchType.SCENES:
@@ -234,7 +251,7 @@ def delete_file(file_name_str: str, config: NamerConfig) -> bool:
         target_name = config.failed_dir / Path(file_name_str).parts[0]
         shutil.rmtree(target_name)
     else:
-        log_file = config.failed_dir / (file_name.stem + '_namer.json.gz')
+        log_file = file_name.parent / (file_name.stem + '_namer.json.gz')
         if log_file.is_file():
             log_file.unlink()
 

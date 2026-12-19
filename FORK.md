@@ -92,6 +92,12 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
     again until a restart. A time of change in the future blocked all files after it.
   - Other files (`cover.jpg`) of scenes sharing a directory replaced each other. A failed copy left half a movie.
   - Two equal rows in the phash database made every later lookup of the file fail.
+- **Web interface:**
+  - The failed and queue pages no longer break when a file is moved or deleted while they are built.
+  - A phash search for a movie without a readable picture finds nothing. It showed any scenes of ThePornDB.
+  - Deleting a movie in a folder deletes its log too, not the one of a movie with the same name outside of it.
+- **Configuration:** watchdog dirs may start with the same letters (`/media/watch` and `/media/watch_done`), and a
+  dangling link in the work dir does not stop the start.
 - **Site names** (parent, network) are kept for 30 days, they were asked for again after every start: up to 10 s per
   movie of waiting for the rate limit.
 - **Metadata:**
