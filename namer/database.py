@@ -312,6 +312,15 @@ def write_file_to_database(working_item: Path, phash: PerceptualHash):
 
 
 @db_session
+def search_content_in_database(file_size: int, oshash: str) -> Optional[File]:
+    """
+    The same movie under any name. None if its phashes contradict each other (some old ones do).
+    """
+    found = list(File.select().filter(file_size=file_size, oshash=oshash))
+    return found[-1] if found and len({(file.phash, file.duration) for file in found}) == 1 else None
+
+
+@db_session
 def search_file_in_database(working_item: Path) -> Optional[File]:
     item_stats = working_item.stat()
 

@@ -430,7 +430,7 @@ class ComparisonResults:
                         match = None
                     elif not match.is_super_match() and not match.is_phash_match() and potential.name_match > match.name_match:
                         match = None
-        return match or self.__same_scene_on_several_sites()
+        return match or self.__same_scene_on_several_sites() or self.__named_by_the_file()
 
     def __same_scene_on_several_sites(self) -> Optional[ComparisonResult]:
         """
@@ -444,3 +444,23 @@ class ComparisonResults:
 
         named = [result for result in matches if result.site_match]
         return named[0] if len(named) == 1 else None
+
+    def __named_by_the_file(self) -> Optional[ComparisonResult]:
+        """
+        ThePornDB lists the phash of some movies under an unrelated scene as well. Of several exact phash matches, the one
+        whose site and title are in the file name is meant, if the others are far from it: no similar title, or not of the
+        date in the file name. Nothing is decided when site and date of the file name are those of another match.
+        """
+        matches = [result for result in self.results or [] if result.is_match()]
+        named = [result for result in matches if result.site_match and (result.name_match or 0) >= 89.9]
+        dated = [result for result in matches if result.site_match and result.date_match]
+        if not all(result.is_phash_match() for result in matches):
+            return None
+
+        if len(dated) == 1 and dated[0] in named:
+            return dated[0]
+
+        if len(named) == 1 and not dated and all((result.name_match or 0) < 70 for result in matches if result is not named[0]):
+            return named[0]
+
+        return None

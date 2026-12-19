@@ -620,15 +620,16 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
 
     # Works around the porndb not returning all info on search queries by looking up the full data
     # with the uuid of the best match.
-    # Only the first result is completed, so one request is enough: this loop asked for it once per matching result
-    # (with ten phash matches ten times the same scene, and none of them cached when ThePornDB refused them).
+    # Only the match is completed (or the first result), so one request is enough: this loop asked for it once per matching
+    # result (with ten phash matches ten times the same scene, and none of them cached when ThePornDB refused them).
     if any(comparison_result.is_match() for comparison_result in comparison_results):
-        uuid = comparison_results[0].looked_up.uuid
+        best = ComparisonResults(comparison_results, file_name_parts).get_match() or comparison_results[0]
+        uuid = best.looked_up.uuid
         if uuid:
             file_infos: Optional[LookedUpFileInfo] = get_complete_metadataapi_net_fileinfo(file_name_parts, uuid, namer_config)
             if file_infos:
-                file_infos.original_query = comparison_results[0].looked_up.original_query
-                comparison_results[0].looked_up = file_infos
+                file_infos.original_query = best.looked_up.original_query
+                best.looked_up = file_infos
 
     return ComparisonResults(comparison_results, file_name_parts)
 

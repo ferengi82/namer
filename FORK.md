@@ -147,6 +147,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Hashes of movies under 180 seconds** are not sent, ThePornDB refuses them.
 - **One scene under several sites:** when ThePornDB lists a scene (same title, date and type) under several sites, all
   with the exact phash of the file, the site in the file name decides. Without exactly one such site it stays undecided.
+- **Phash of an unrelated scene:** ThePornDB lists the phash of some movies under a second, unrelated scene, and nothing was
+  decided. Now the scene whose site and title are in the file name is taken, unless the file name also fits another one.
+- **Movies downloaded again:** the phash of a movie already known by size and oshash is taken from the database, whatever
+  its name (a quarter of all phash time in one real log). If it does not lead to a match, it is calculated anew.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.

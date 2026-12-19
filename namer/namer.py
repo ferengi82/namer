@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from random import choices
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import orjson
 from loguru import logger
@@ -21,7 +21,7 @@ from namer.command import Command, free_path, is_pack, make_command, move_comman
 from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, SceneHash
 from namer.configuration import ImageDownloadType, NamerConfig
 from namer.configuration_utils import default_config, verify_configuration
-from namer.database import search_file_in_database, write_file_to_database
+from namer.database import search_content_in_database, search_file_in_database, write_file_to_database
 from namer.ffmpeg import FFProbeResults
 from namer.fileinfo import FileInfo
 from namer.http import Http
@@ -204,16 +204,10 @@ def process_file(command: Command) -> Optional[Command]:
             if file_infos is not None:
                 new_metadata = file_infos
         elif new_metadata is None and ((command.parsed_file is not None and command.parsed_file.name is not None) or command.config.search_phash):
-            phash = calculate_phash(command.target_movie_file, command.config) if command.config.search_phash else None
-            if phash:
-                logger.info(f'Calculated hashes: {phash.to_dict()}')
-                command.parsed_file.hashes = phash
-
-            search_results = match(command.parsed_file, command.config, phash=phash)
-            if search_results:
-                matched = search_results.get_match()
-                if matched:
-                    new_metadata = matched.looked_up
+            search_results, phash = search_movie(command)
+            matched = search_results.get_match() if search_results else None
+            if matched:
+                new_metadata = matched.looked_up
 
             if not command.target_movie_file:
                 logger.error(
@@ -355,6 +349,50 @@ def check_arguments(file_to_process: Path, dir_to_process: Path, config_override
             error = True
 
     return error
+
+
+def search_movie(command: Command) -> Tuple[ComparisonResults, Optional[PerceptualHash]]:
+    """
+    Looks the movie up by its name and phash. Returns what was found, and the phash it was found with.
+    """
+
+    def search(phash: Optional[PerceptualHash]) -> ComparisonResults:
+        if phash:
+            logger.info(f'Calculated hashes: {phash.to_dict()}')
+            command.parsed_file.hashes = phash
+
+        return match(command.parsed_file, command.config, phash=phash)
+
+    if not command.config.search_phash:
+        return search(None), None
+
+    # A known phash is trusted only if it leads to a match: a damaged download can have the same start, end and size.
+    known = find_known_phash(command.target_movie_file, command.config)
+    results = search(known) if known else None
+    if results and results.get_match():
+        return results, known
+
+    phash = calculate_phash(command.target_movie_file, command.config)
+    if results and phash and str(phash.phash) == str(known.phash):
+        return results, phash
+
+    return search(phash), phash
+
+
+def find_known_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash]:
+    """
+    The phash of the same movie (size and oshash), processed before under another name or at another time.
+    """
+    if not config.use_database or search_file_in_database(file):
+        return None
+
+    oshash = config.vph_alt.get_oshash(file)
+    found = search_content_in_database(file.stat().st_size, oshash)
+    if not found or not found.phash:
+        return None
+
+    logger.info(f'Phash is known from an earlier copy of file "{file}"')
+    return return_perceptual_hash(found.duration, found.phash, oshash)
 
 
 def calculate_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash]:
