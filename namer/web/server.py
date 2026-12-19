@@ -41,6 +41,7 @@ class GenericWebServer:
 
     __server: Union[MultiSocketServer, BaseWSGIServer]
     __thread: Thread
+    __stopping: bool = False
 
     __mime_types: dict = {
         'font/woff': '.woff',
@@ -118,8 +119,10 @@ class GenericWebServer:
         if self.__server:
             try:
                 self.__server.run()
-            except OSError:
-                logger.error('Stopping server')
+            except OSError as error:
+                # closing the sockets from stop() ends the loop with an error on some systems (macOS)
+                if not self.__stopping:
+                    logger.error('Web server stopped: {}', error)
             finally:
                 self.stop()
 
@@ -127,6 +130,7 @@ class GenericWebServer:
         """
         Stop severing requests and empty threads.
         """
+        self.__stopping = True
         if self.__server:
             self.__server.close()
 

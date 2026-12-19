@@ -188,7 +188,7 @@ class SharedLimiterTest(unittest.TestCase):
             self.assertIsNone(default_config().rate_limit_file)
             cfg = Path(folder) / 'namer.cfg'
             cfg.write_text('[namer]\nrate_limit_file = /storage/shared/tpdb.json\n', encoding='UTF-8')
-            self.assertEqual(default_config(cfg).rate_limit_file, Path('/storage/shared/tpdb.json'))
+            self.assertEqual(default_config(cfg).rate_limit_file, Path('/storage/shared/tpdb.json').resolve())
 
     @NEEDS_FLOCK
     def test_a_429_through_http_pauses_the_others(self):
