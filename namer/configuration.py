@@ -356,14 +356,14 @@ class NamerConfig:
     If match was made via name, or user selection and not PHASH, send the PHASH (only functions if search_phash is true)
     """
 
-    use_alt_phash_tool: bool = False
+    use_alt_phash_tool: bool = True
     """
-    Use alternative phash generator (might be faster, not 100% compatible)
+    Use the built-in phash generator: same phashes as the videohashes tool, but several times faster
     """
 
     max_ffmpeg_workers: Optional[int] = None
     """
-    Max ffmpeg processes for alternative PHASH generation, empty for auto select
+    Max ffmpeg processes of the built-in PHASH generator, empty for one per cpu core
     """
 
     use_gpu: Optional[bool] = False

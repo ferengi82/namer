@@ -97,7 +97,7 @@ class StashVideoPerceptualHash:
                     pass
 
                 if data:
-                    output = return_perceptual_hash(data['duration'], data['phash'], data['oshash'])
+                    output = return_perceptual_hash(data['duration'], data['phash'].rjust(16, '0'), data['oshash'])
             else:
                 logger.error(stderr)
 

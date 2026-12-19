@@ -1,8 +1,7 @@
-from typing import Literal, Optional
+import math
+from typing import List
 
 import numpy
-import scipy.fft
-import scipy.fftpack
 from PIL import Image
 
 try:
@@ -86,17 +85,101 @@ def hex_to_hash(hex_str: str) -> ImageHash:
     return ImageHash(hash_array)
 
 
-def phash(image: Image.Image, hash_size=8, high_freq_factor=4, resample: Literal[0, 1, 2, 3, 4, 5] = Image.Resampling.LANCZOS) -> Optional[ImageHash]:  # type: ignore
-    if hash_size < 2:
-        raise ValueError('Hash size must be greater than or equal to 2')
+def _resize_rows(pixels: numpy.ndarray, size: int) -> numpy.ndarray:
+    """
+    Bilinear resize along the last but one axis, with the 8 bit integer weights of github.com/nfnt/resize.
+    """
+    length = pixels.shape[-2]
+    scale = length / size
+    taps = 2 * max(math.ceil(scale), 1)
+    factor = min(1 / scale, 1)
 
-    img_size = hash_size * high_freq_factor
-    image = image.resize((img_size, img_size), resample).convert('L')
-    pixels = numpy.asarray(image)
+    output = numpy.empty((*pixels.shape[:-2], size, pixels.shape[-1]), dtype=numpy.int32)
+    for idx in range(size):
+        center = scale * (idx + 0.5) - 0.5
+        start = int(center) - taps // 2 + 1
+        center -= start
+        weights = numpy.array([int(max(1 - abs((center - tap) * factor), 0) * 256) for tap in range(taps)], dtype=numpy.int32)
+        source = numpy.clip(numpy.arange(start, start + taps), 0, length - 1)
+        output[..., idx, :] = numpy.tensordot(pixels[..., source, :], weights, axes=([-2], [0])) // weights.sum()
 
-    dct = scipy.fft.dct(scipy.fft.dct(pixels, axis=0), axis=1)
-    dct_low_freq = dct[:hash_size, :hash_size]  # type: ignore
-    med = numpy.median(dct_low_freq)
-    diff = dct_low_freq > med
+    return output
 
-    return ImageHash(diff)
+
+def _cos(angle: float) -> float:
+    """
+    Cosine for 0..pi/2 as Go computes it (Cephes): math.cos differs in the last digit for a third of the values used.
+    """
+    octant = int(angle * (4 / math.pi))
+    octant += octant & 1
+    rest = ((angle - octant * 7.85398125648498535156e-1) - octant * 3.77489470793079817668e-8) - octant * 2.69515142907905952645e-15
+    square = rest * rest
+
+    result = 0.0
+    if octant == 0:
+        for factor in (-1.13585365213876817300e-11, 2.08757008419747316778e-9, -2.75573141792967388112e-7, 2.48015872888517045348e-5, -1.38888888888730564116e-3, 4.16666666666665929218e-2):
+            result = result * square + factor
+        return 1.0 - 0.5 * square + square * square * result
+
+    for factor in (1.58962301576546568060e-10, -2.50507477628578072866e-8, 2.75573136213857245213e-6, -1.98412698295895385996e-4, 8.33333333332211858878e-3, -1.66666666666666307295e-1):
+        result = result * square + factor
+    return -(rest + rest * square * result)
+
+
+def _dct(data: numpy.ndarray) -> numpy.ndarray:
+    """
+    Unscaled DCT-II along the last axis (Byeong Gi Lee, 1984), in the order of operations of goimagehash: pictures of
+    one colour leave nothing but rounding errors, which have to be the same.
+    """
+    length = data.shape[-1]
+    if length == 1:
+        return data
+
+    half = length // 2
+    front, back = data[..., :half], data[..., : half - 1 : -1]
+    cosines = numpy.array([_cos((idx + 0.5) * math.pi / length) * 2 for idx in range(half)])
+    even, odd = _dct(front + back), _dct((front - back) / cosines)
+
+    output = numpy.empty_like(data)
+    output[..., 0::2] = even
+    output[..., 1:-1:2] = odd[..., :-1] + odd[..., 1:]
+    output[..., -1] = odd[..., -1]
+    return output
+
+
+def _median(values: List[float]) -> float:
+    """
+    The "median" of goimagehash. For an even count it takes the neighbour of the middle element without having sorted
+    it, so this is often not quite the median, but all known hashes are made with it.
+    """
+    values = list(values)
+    low, high, middle = 0, len(values) - 1, len(values) // 2
+    while low < high:
+        pivot = low // 2 + high // 2
+        pivot_value = values[pivot]
+        store = low
+        values[pivot], values[high] = values[high], values[pivot]
+        for idx in range(low, high):
+            if values[idx] < pivot_value:
+                values[store], values[idx] = values[idx], values[store]
+                store += 1
+        values[high], values[store] = values[store], values[high]
+        if middle <= store:
+            high = store
+        else:
+            low = store + 1
+
+    return values[middle - 1] / 2 + values[middle] / 2
+
+
+def phash(image: Image.Image) -> ImageHash:
+    """
+    Perceptual hash, bit by bit the one of github.com/corona10/goimagehash, which Stash and ThePornDB use.
+    """
+    pixels = numpy.asarray(image.convert('RGB'), dtype=numpy.int32)
+    pixels = _resize_rows(pixels, 64)  # width
+    pixels = _resize_rows(pixels.transpose(1, 0, 2), 64).transpose(1, 0, 2)  # height
+    gray = 0.299 * pixels[..., 0] + 0.587 * pixels[..., 1] + 0.114 * pixels[..., 2]
+
+    frequencies = _dct(_dct(gray).T).T[:8, :8]
+    return ImageHash(frequencies > _median(frequencies.flatten().tolist()))

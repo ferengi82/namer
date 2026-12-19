@@ -35,10 +35,8 @@ requests-cache = "^1.2"
 ffmpeg-python = "^0.2"
 jsonpickle = "^4.0"
 ConfigUpdater = "^4.1"
-oshash = "^0.1"
 pony = "^0.7"
 numpy = "^2.1, <2.4"
-scipy = "^1.13"
 orjson = "^3.10"
 requests-ratelimiter = "^0.10.0"
 
@@ -51,7 +49,6 @@ selenium = "^4.21"
 assertpy = "^2.36"
 poethepoet = "^0.49"
 pony-stubs = "^0.5"
-scipy-stubs = "^1.13"
 
 [tool.ruff]
 exclude = [".git", "__pycache__", "docs/source/conf.py", "old", "build", "dist", "*migrations*", "init", "node_modules"]

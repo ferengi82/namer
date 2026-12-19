@@ -76,11 +76,18 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   as a cover image or subtitle comes first. A failed rewrite no longer leaves its temp file behind.
 - **Tagging of m4v** files (same container as mp4).
 - **Two-letter extensions** (`.ts`) parse; a literal `.` in a `name_parser` template no longer eats a letter of the
-  extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf.
+  extension. Default `target_extensions` now also lists m4v, wmv, webm, ts, m2ts, mts, mpg, mpeg, divx, 3gp, ogv, asf,
+  f4v, vob, rm, rmvb.
 - **Video player:** files are probed; mp4/webm with codecs browsers cannot decode (xvid, mpeg2 ...) are no longer
   served raw, nor is h264 in 10 bit, 4:2:2 or 4:4:4, and everything not playable is re-encoded to h264/aac on the fly instead of failing (wmv, flv, mpeg2,
   mpeg4 part 2). Cover images, subtitles and data streams no longer break the remux; browser-ready audio is copied
   instead of re-encoded; aac from mpeg-ts gets `aac_adtstoasc` (the stream was empty before).
+- **phash 2-6 times as fast:** the built-in generator (`use_alt_phash_tool`) now makes bit by bit the same phashes as
+  the videohashes tool and is the default. 10 minutes of 1080p: 1.7 s instead of 10 s on 32 cores, 6 s instead of 11 s
+  on 4. An existing namer.cfg with `use_alt_phash_tool = False` keeps the old tool.
+- **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
+  the movie was replaced by its first part. The source is now kept.
+- **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.
 - **phash with any ffmpeg:** the videohashes tool refused an installed ffmpeg built without certain options (Homebrew's
   on macOS) and tried to download one from an address that is gone, so there was never a phash. It now uses the
   installed one.

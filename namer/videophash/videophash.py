@@ -1,10 +1,11 @@
 import concurrent.futures
+import os
+import struct
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
-import oshash
 from loguru import logger
 from PIL import Image
 
@@ -29,7 +30,8 @@ class VideoPerceptualHash:
         if not probe:
             return data
 
-        duration = probe.get_format().duration
+        # rounded as Stash does it: the screenshots have to be of the same moments
+        duration = int(Decimal(probe.get_format().duration * 100).quantize(0, ROUND_HALF_UP)) / 100
         phash = self.get_phash(file, duration, max_workers, use_gpu)
         if phash:
             file_oshash = self.get_oshash(file)
@@ -53,7 +55,7 @@ class VideoPerceptualHash:
 
         thumbnail_image = self.__generate_image_thumbnail(file, duration, max_workers, use_gpu)
         if thumbnail_image:
-            phash = imagehash.phash(thumbnail_image, hash_size=8, high_freq_factor=8, resample=Image.Resampling.BILINEAR)  # type: ignore
+            phash = imagehash.phash(thumbnail_image)
 
         return phash
 
@@ -73,18 +75,28 @@ class VideoPerceptualHash:
     @lru_cache(maxsize=1024)  # noqa: B019
     def _get_oshash(self, file: Path, file_size: int, file_update: float) -> str:
         logger.info(f'Calculating oshash for file "{file}"')
-        file_hash = oshash.oshash(str(file))
-        return file_hash
+        # size + sum of the first and the last 64 KiB as 64 bit numbers (opensubtitles.org), both overlap in tiny files
+        chunk = min(file_size, 64 * 1024)
+        with file.open('rb') as movie:
+            head = movie.read(chunk)
+            movie.seek(-chunk, os.SEEK_END)
+            tail = movie.read(chunk)
+
+        words = chunk // 8
+        checksum = file_size + sum(struct.unpack(f'<{words}Q', head[: words * 8])) + sum(struct.unpack(f'<{words}Q', tail[: words * 8]))
+        return f'{checksum & 0xFFFFFFFFFFFFFFFF:016x}'
 
     def __generate_thumbnails(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> List[Image.Image]:
-        duration = int(Decimal(duration * 100).quantize(0, ROUND_HALF_UP)) / 100
-
         chunk_count = self.__columns * self.__rows
         offset = 0.05 * duration
         step_size = (0.9 * duration) / chunk_count
 
         if duration / chunk_count < 0.03:
             return []
+
+        if not max_workers:
+            # more than one per core is not faster, but each needs its memory
+            max_workers = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()
 
         queue = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
