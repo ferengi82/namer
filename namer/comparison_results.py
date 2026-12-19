@@ -17,6 +17,10 @@ _MAX_NAME_BYTES = 255
 _MAX_STEM_BYTES = _MAX_NAME_BYTES - 16
 
 
+# Seconds between the runtime of a file and that of its scene: both are rounded, the web ui marks larger differences red
+RUNTIME_TOLERANCE = 2
+
+
 def _cut(text: str, size: int) -> str:
     data = text.encode('UTF-8')
     return text if len(data) <= size else data[:size].decode('UTF-8', errors='ignore').rstrip(' .-')
@@ -384,13 +388,19 @@ class ComparisonResult:
         """
         return self.phash_distance is not None and self.phash_distance <= target_distance and self.phash_duration is not None
 
+    def is_name_match(self, target: float = 94.9) -> bool:
+        """
+        Returns true if site, date and name are those of the file name.
+        """
+        return bool(self.site_match and self.date_match and self.name_match and self.name_match >= target)
+
     def is_match(self, target: float = 94.9, target_distance: int = 0) -> bool:
         """
         Returns true if site and creation data match exactly, and if the name fuzzes against
         the metadate to 90% or more (via RapidFuzz, and various concatenations of metadata about
         actors and scene name) or is a phash match.
         """
-        return bool(self.site_match and self.date_match and self.name_match and self.name_match >= target) or self.is_phash_match(target_distance)
+        return self.is_name_match(target) or self.is_phash_match(target_distance)
 
     def is_super_match(self, target: float = 94.9, target_distance: int = 0) -> bool:
         """
@@ -398,7 +408,7 @@ class ComparisonResult:
         the metadate to 95% or more (via RapidFuzz, and various concatenations of metadata about
         actors and scene name) and is a phash match.
         """
-        return bool(self.site_match and self.date_match and self.name_match and self.name_match >= target) and self.is_phash_match(target_distance)
+        return self.is_name_match(target) and self.is_phash_match(target_distance)
 
     def as_dict(self) -> dict:
         return {
@@ -430,7 +440,7 @@ class ComparisonResults:
                         match = None
                     elif not match.is_super_match() and not match.is_phash_match() and potential.name_match > match.name_match:
                         match = None
-        return match or self.__same_scene_on_several_sites() or self.__named_by_the_file()
+        return match or self.__same_scene_on_several_sites() or self.__named_by_the_file() or self.__of_the_same_runtime()
 
     def __same_scene_on_several_sites(self) -> Optional[ComparisonResult]:
         """
@@ -464,3 +474,20 @@ class ComparisonResults:
             return named[0]
 
         return None
+
+    def __of_the_same_runtime(self) -> Optional[ComparisonResult]:
+        """
+        Of several matches, the only one with the runtime of the file is meant. Nothing is decided when the file name has
+        the site, date and title of another one only.
+        """
+        hashes = self.fileinfo.hashes if self.fileinfo else None
+        if not hashes or not hashes.duration:
+            return None
+
+        matches = [result for result in self.results or [] if result.is_match()]
+        fitting = [result for result in matches if result.looked_up.duration and abs(result.looked_up.duration - hashes.duration) <= RUNTIME_TOLERANCE]
+        if len(matches) < 2 or len(fitting) != 1:
+            return None
+
+        named = [result for result in matches if result.is_name_match()]
+        return fitting[0] if not named or fitting[0] in named else None

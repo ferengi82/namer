@@ -172,6 +172,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   with the exact phash of the file, the site in the file name decides. Without exactly one such site it stays undecided.
 - **Phash of an unrelated scene:** ThePornDB lists the phash of some movies under a second, unrelated scene, and nothing was
   decided. Now the scene whose site and title are in the file name is taken, unless the file name also fits another one.
+- **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
+  the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
+  site, date and title in the file name are those of another match.
 - **Movies downloaded again:** the phash of a movie already known by size and oshash is taken from the database, whatever
   its name (a quarter of all phash time in one real log). If it does not lead to a match, it is calculated anew.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
