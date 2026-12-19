@@ -52,10 +52,22 @@ def create_default_config_if_missing():
     print('please edit the token or any other settings whose defaults you want changed.')
 
 
+# The names of sites (parent and network of a scene) do not change. Asked again after every start, each costs some
+# seconds of waiting for the rate limit.
+SITES_EXPIRE_AFTER = timedelta(days=30)
+
+
 def create_cache_session(cache_file: Path, expire_time: timedelta):
     # ThePornDB answers 404 to a search without a result (a phash nobody knows): kept too, or each of the searches
     # for one file asks again
-    return Http.create_cache_session(str(cache_file), backend='sqlite', expire_after=expire_time, ignored_parameters=['Authorization'], allowable_codes=(200, 404))
+    return Http.create_cache_session(
+        str(cache_file),
+        backend='sqlite',
+        expire_after=expire_time,
+        urls_expire_after={'*/sites/*': max(SITES_EXPIRE_AFTER, expire_time)},
+        ignored_parameters=['Authorization'],
+        allowable_codes=(200, 404),
+    )
 
 
 def main():

@@ -3,15 +3,21 @@ Requests that need not go out again: site names and the images fetched twice per
 """
 
 import tempfile
+import time
 import unittest
+from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from threading import Thread
 from unittest.mock import MagicMock, patch
 
 from loguru import logger
 from PIL import Image
 
 from namer import metadataapi
+from namer.__main__ import create_cache_session
+from namer.http import Http
 from test import utils
 from test.utils import sample_config
 
@@ -41,6 +47,43 @@ class RequestSavingsTest(unittest.TestCase):
             self.assertEqual(metadataapi.get_site_name('4448', config), 'Evil Angel')
         request.assert_called_once()
 
+    def test_site_names_outlive_a_restart(self):
+        """
+        Only they do: searches still expire after requests_cache_expire_minutes.
+        """
+        asked = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                asked.append(self.path)
+                body = b'{"data": {"name": "Evil Angel"}}'
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):  # pylint: disable=arguments-differ
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            config = sample_config()
+            config.override_tpdb_address = f'http://127.0.0.1:{server.server_port}'
+            with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
+                for _ in range(2):
+                    metadataapi._SITE_NAMES.clear()
+                    config.cache_session = create_cache_session(Path(tmpdir) / 'namer_cache', timedelta(seconds=1))
+                    self.assertEqual(metadataapi.get_site_name('4448', config), 'Evil Angel')
+                    Http.get(f'{config.override_tpdb_address}/scenes?parse=a', cache_session=config.cache_session)
+                    time.sleep(1.5)
+                    config.cache_session.cache.delete(expired=True)  # as at the end of namer
+                    config.cache_session.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(sorted(asked), ['/scenes?parse=a', '/scenes?parse=a', '/sites/4448'])
+
     def test_failed_site_lookup_is_not_kept(self):
         config = sample_config()
         failed = MagicMock(ok=False, status_code=500, content=b'{}')
@@ -66,8 +109,6 @@ class RequestSavingsTest(unittest.TestCase):
                 self.assertEqual(tag_poster.read_bytes(), file_poster.read_bytes())
 
     def test_download_streams_to_file(self):
-        from namer.http import Http
-
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
             target = Path(tmpdir) / 'trailer.mp4'
             response = MagicMock(ok=True)
@@ -79,8 +120,6 @@ class RequestSavingsTest(unittest.TestCase):
             self.assertEqual([path.name for path in Path(tmpdir).iterdir()], ['trailer.mp4'])
 
     def test_interrupted_download_leaves_nothing(self):
-        from namer.http import Http
-
         def broken():
             yield b'a' * 10
             raise ConnectionError('gone')

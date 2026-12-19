@@ -92,6 +92,13 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
     again until a restart. A time of change in the future blocked all files after it.
   - Other files (`cover.jpg`) of scenes sharing a directory replaced each other. A failed copy left half a movie.
   - Two equal rows in the phash database made every later lookup of the file fail.
+- **Site names** (parent, network) are kept for 30 days, they were asked for again after every start: up to 10 s per
+  movie of waiting for the rate limit.
+- **Metadata:**
+  - An exact phash match was missed when a similar phash had the better name. Matches now always come first.
+  - Names longer than the 255 bytes a file system takes (long titles, Japanese ones from 80 letters) are shortened, such
+    movies went to the failed dir.
+  - namer can read the .nfo files it writes. Posters in unusual colour modes are converted, damaged ones not kept.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.
