@@ -159,8 +159,9 @@ def __update_results(results: List[ComparisonResult], name_parts: Optional[FileI
                 result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)
                 results.append(result)
 
-        # without a phash the first search was this one already
-        if phash:
+        # without a phash the first search was this one already. A scene with the phash, site, date and title of the movie
+        # is the one, whatever else would be found by name
+        if phash and not any(result.is_super_match() for result in results):
             for match_attempt in __get_metadataapi_net_fileinfo(name_parts, namer_config, skip_date, skip_name, scene_type=scene_type, asked=asked):
                 if match_attempt.uuid not in [res.looked_up.uuid for res in results]:
                     result: ComparisonResult = __evaluate_match(name_parts, match_attempt, namer_config, phash)

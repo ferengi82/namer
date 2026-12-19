@@ -16,7 +16,7 @@ from pathlib import Path
 from platform import system
 from queue import Queue
 from threading import Event, RLock, Thread
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 import schedule
 from loguru import logger
@@ -127,6 +127,25 @@ def handle(command: Command):
             logger.exception('Could not move {} to the failed dir', command.input_file)
 
 
+class CommandQueue(Queue):
+    """
+    New movies before those of a retry: thousands of them, at some ten rate limited requests each, take hours.
+    """
+
+    def _put(self, item: Optional[Command]):
+        if item is not None and not item.retried:
+            first_retried = next((position for position, queued in enumerate(self.queue) if queued is None or queued.retried), None)
+            if first_retried is not None:
+                self.queue.insert(first_retried, item)
+                return
+
+        self.queue.append(item)
+
+
+# what the retry moved to the watch dir, until it is taken up there
+_RETRIED: Set[Path] = set()
+
+
 @logger.catch  # an error in a scheduled job would end namer
 def retry_failed(namer_config: NamerConfig):
     """
@@ -147,10 +166,13 @@ def retry_failed(namer_config: NamerConfig):
             continue
 
         target = file.target_directory.name if file.parsed_dir_name and file.target_directory else file.target_movie_file.name
+        back = free_path(namer_config.watch_dir / target)
+        _RETRIED.add(back)
         try:
-            move_file(namer_config.failed_dir / target, free_path(namer_config.watch_dir / target))
+            move_file(namer_config.failed_dir / target, back)
             moved += 1
         except OSError as error:
+            _RETRIED.discard(back)
             failed += 1
             logger.error('Could not retry {}: {}', target, error)
 
@@ -368,6 +390,10 @@ class MovieEventHandler(PatternMatchingEventHandler):
             return None
 
         working_command = move_command_files(command, self.__namer_config.work_dir)
+        if command and command.input_file in _RETRIED:
+            _RETRIED.discard(command.input_file)
+            if working_command is not None:
+                working_command.retried = True
         if working_command is not None:
             self.__enqueue_work_fn(working_command)
 
@@ -460,7 +486,7 @@ class MovieWatcher:
         self.__src_path = namer_config.watch_dir
         self.__event_observer = BaseObserver(NoticingEmitter, timeout=max(1, self.__namer_config.watch_poll_seconds or 10))
         self.__webserver: Optional[NamerWebServer] = None
-        self.__command_queue: Queue = Queue(maxsize=self.__namer_config.queue_limit)
+        self.__command_queue: Queue = CommandQueue(maxsize=self.__namer_config.queue_limit)
         self.__worker_thread: Thread = Thread(target=self.__processing_thread, daemon=True)
         self.__event_handler = MovieEventHandler(namer_config, self.enqueue_work, self.__command_queue)
         self.__background_thread: Optional[Thread] = None

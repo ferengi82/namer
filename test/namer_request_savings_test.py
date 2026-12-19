@@ -17,7 +17,10 @@ from PIL import Image
 
 from namer import metadataapi
 from namer.__main__ import create_cache_session
+from namer.comparison_results import HashType, LookedUpFileInfo, SceneHash
+from namer.fileinfo import parse_file_name
 from namer.http import Http
+from namer.videophash import return_perceptual_hash
 from test import utils
 from test.utils import sample_config
 
@@ -46,6 +49,22 @@ class RequestSavingsTest(unittest.TestCase):
             self.assertEqual(metadataapi.get_site_name('4448', config), 'Evil Angel')
             self.assertEqual(metadataapi.get_site_name('4448', config), 'Evil Angel')
         request.assert_called_once()
+
+    def test_no_search_by_name_after_a_full_phash_match(self):
+        """
+        Site, date, title and phash are right: nothing found by name could change that. Without the date it could.
+        """
+        for file_name, searches in (('Site.22.01.03.Title.Of.It.mp4', 1), ('Site.Title.Of.It.mp4', 2)):
+            with self.subTest(file_name):
+                config = sample_config()
+                phash = return_perceptual_hash(100, '8001020304050607', 'a' * 16)
+                info = LookedUpFileInfo()
+                info.uuid, info.site, info.date, info.name = 'scenes/1', 'Site', '2022-01-03', 'Title Of It'
+                info.hashes = [SceneHash('8001020304050607', HashType.PHASH, 100)]
+                with patch.object(metadataapi, '__get_metadataapi_net_info', side_effect=lambda *_: [info]) as asked:
+                    found = metadataapi.match(parse_file_name(file_name, config), config, phash)
+                self.assertEqual(found.get_match().looked_up.uuid, 'scenes/1')
+                self.assertEqual(len([call for call in asked.call_args_list if '?' in call.args[0]]), searches)
 
     def test_site_names_outlive_a_restart(self):
         """

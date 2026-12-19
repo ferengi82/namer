@@ -19,7 +19,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   all of it. A 429 seen by one pauses all of them for its `Retry-After`. If the file is unusable, an instance falls back
   to its own default limits instead of stopping.
 - **Fewer requests:** `match()` asked for the same scene once per candidate; each address is now fetched once per file.
-  404 answers are cached too.
+  404 answers are cached too. When a scene has the phash, site, date and title of the movie, it is not searched by name.
+- **New movies first:** a retry queues all failed movies, at some ten requests each thousands of them take hours. New ones
+  no longer wait behind them.
 - **Timeouts on every HTTP request** (connect 10 s, read 120 s). A request that never got an answer used to hang namer
   for days.
 - `Server API error` log lines now show the HTTP status, method and URL.

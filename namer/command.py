@@ -76,6 +76,11 @@ class Command:
     If False then it means command was from web ui
     """
 
+    retried: bool = False
+    """
+    Back from the failed dir, new movies are processed first
+    """
+
     kept_existing: bool = False
     """
     Set by move_to_final_location when a better file of the scene was already in place and the new one was deleted
