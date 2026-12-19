@@ -197,14 +197,17 @@ class FFMpegFormatsTest(unittest.TestCase):
 
     def test_convert_odd_frame_size(self):
         with tempfile.TemporaryDirectory(prefix='test') as tmpdir:
-            for suffix, codec in (('.flv', 'flv1'), ('.mkv', 'ffv1')):
-                source = _make_video(Path(tmpdir) / f'odd{suffix}', '-vf', 'crop=301:201:0:0:exact=1', '-c:v', codec, '-pix_fmt', 'yuv420p', '-c:a', 'libmp3lame', '-ar', '44100')
-                probe = FFMpeg().ffprobe(source)
-                self.assertEqual(probe.get_resolution() if probe else None, 201)
-                output = source.with_name(f'{codec}.mp4')
-                self.assertTrue(FFMpeg().convert(source, output))
-                probe = FFMpeg().ffprobe(output)
-                self.assertEqual(probe.get_resolution() if probe else None, 200)
+            # no version of ffmpeg copies flv1 into mp4 (newer ones do copy ffv1), so it has to be re-encoded
+            source = _make_video(Path(tmpdir) / 'odd.flv', '-vf', 'crop=301:201:0:0:exact=1', '-c:v', 'flv1', '-c:a', 'libmp3lame', '-ar', '44100')
+            probe = FFMpeg().ffprobe(source)
+            self.assertEqual(probe.get_resolution() if probe else None, 201)
+            output = source.with_suffix('.mp4')
+            self.assertTrue(FFMpeg().convert(source, output))
+            probe = FFMpeg().ffprobe(output)
+            video = probe.get_default_video_stream() if probe else None
+            self.assertIsNotNone(video)
+            if video:
+                self.assertEqual((video.codec_name, video.width, video.height), ('h264', 300, 200))
 
     def test_read_error_keeps_the_source(self):
         """
