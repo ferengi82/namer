@@ -640,7 +640,15 @@ def toggle_collected(metadata: LookedUpFileInfo, config: NamerConfig):
         __request_response_json_object(f'{config.override_tpdb_address}/user/collection?scene_id={scene_id}&type={scene_type.value}', config=config, method=RequestType.POST)
 
 
+# ThePornDB refuses the hashes of shorter movies, each would cost a (rate limited) request
+MIN_HASH_DURATION = 180
+
+
 def share_hash(metadata: LookedUpFileInfo, scene_hash: SceneHash, config: NamerConfig):
+    if scene_hash.duration is not None and scene_hash.duration < MIN_HASH_DURATION:
+        logger.info('Not sending {}, the movie is shorter than {} seconds', scene_hash.type.value, MIN_HASH_DURATION)
+        return
+
     data = {
         'type': scene_hash.type.value,
         'hash': scene_hash.hash,

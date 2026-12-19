@@ -138,6 +138,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   an extension were movies), `yes`, `on` and `1` are True. An unusable value is refused at the start, with its name.
 - **Language of the sound:** `ger`, `deu` and `de` are the same. A file with several default tracks gets one, and the
   default track stays if it has the right language.
+- **Phash of movies with an embedded poster:** the built-in generator took the poster for the movie, and found no phash.
+  It is three to four times as fast as the videohashes tool (4k 30 -> 9 s, 1080p 17 -> 4 s, with the same phashes), and
+  starts at most 16 processes, 8 for movies larger than 4k.
+- **Hashes of movies under 180 seconds** are not sent, ThePornDB refuses them.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.

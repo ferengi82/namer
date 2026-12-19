@@ -13,6 +13,18 @@ from namer.ffmpeg import FFMpeg
 from namer.videophash import PerceptualHash, imagehash, return_perceptual_hash
 
 
+def _cores() -> int:
+    return len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+
+
+def default_workers(width: int, height: int) -> int:
+    """
+    How many screenshots to take at once: more than one per core is not faster, and more than 16 neither (on 32 cores
+    8.9 and 8.6 s for a 4k movie), but each needs its memory. For 8k that is 0.8 GiB, and 8 take 37 s instead of 32.
+    """
+    return min(_cores(), 8 if width * height > 4096 * 2304 else 16)
+
+
 class VideoPerceptualHash:
     __screenshot_width: int = 160
     __columns: int = 5
@@ -29,6 +41,10 @@ class VideoPerceptualHash:
         probe = self.__ffmpeg.ffprobe(file)
         if not probe:
             return data
+
+        if not max_workers:
+            video = probe.get_default_video_stream()
+            max_workers = default_workers(video.width or 0, video.height or 0) if video else default_workers(0, 0)
 
         # rounded as Stash does it: the screenshots have to be of the same moments
         duration = int(Decimal(probe.get_format().duration * 100).quantize(0, ROUND_HALF_UP)) / 100
@@ -93,10 +109,6 @@ class VideoPerceptualHash:
 
         if duration / chunk_count < 0.03:
             return []
-
-        if not max_workers:
-            # more than one per core is not faster, but each needs its memory
-            max_workers = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()
 
         queue = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:

@@ -177,7 +177,8 @@ send_phash = False
 # as it takes its screenshots at the same time. False uses the videohashes tool.
 use_alt_phash_tool = True
 
-# Max ffmpeg processes of the built-in phash generator, empty for one per cpu core
+# Max ffmpeg processes of the built-in phash generator, empty for one per cpu core, at most 16 (8 for movies larger than
+# 4k, each process needs 0.8 GiB for those)
 max_ffmpeg_workers =
 
 # Use gpu for the built-in phash generator

@@ -475,8 +475,9 @@ class FFMpeg:
         out, _ = (
             ffmpeg
             .input(file, ss=screenshot_time, **input_args)
-            .filter('scale', screenshot_width, -2)
-            .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp')
+            # not .filter(): that takes the first video stream, which may be an embedded poster. So ffmpeg chooses, as
+            # it does for the videohashes tool
+            .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp', vf=f'scale={screenshot_width}:-2')
             .run(quiet=True, capture_stdout=True, cmd=self.__ffmpeg_cmd)
         )
         out = BytesIO(out)
