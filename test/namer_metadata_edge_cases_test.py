@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import mock
 
+from loguru import logger
 from PIL import Image
 
 import namer.metadataapi as metadataapi
@@ -162,6 +163,24 @@ class MetadataEdgeCasesTest(unittest.TestCase):
             with mock.patch.object(metadataapi, '__download_bytes', return_value=b'<html>not found</html>'):
                 self.assertIsNone(metadataapi.get_image('http://host/broken.png', '-poster', Path(tmpdir) / 'movie.mp4', sample_config()))
             self.assertEqual(list(Path(tmpdir).iterdir()), [])
+
+
+class MatchLogTest(unittest.TestCase):
+    def test_results_that_do_not_fit_are_not_logged(self):
+        """
+        Two thirds of the lines of a real log were 'Match was 0.00', 137,000 in two hours.
+        """
+        weight, lines = getattr(metadataapi, '__match_weight'), []
+        scene = LookedUpFileInfo()
+        scene.site, scene.date, scene.name = 'Site', '2022-01-01', 'Title'
+        handler = logger.add(lines.append, level='DEBUG', format='{message}')
+        try:
+            self.assertEqual(weight(ComparisonResult('Other', 20.0, False, False, None, scene, None, None)), 0)
+            self.assertEqual(lines, [])
+            self.assertEqual(weight(ComparisonResult('Title', 90.0, True, True, None, scene, 0, None)), 1290)
+            self.assertIn('Match was 1290.00 for Title', ''.join(lines))
+        finally:
+            logger.remove(handler)
 
 
 if __name__ == '__main__':

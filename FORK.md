@@ -29,6 +29,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Timeouts on every HTTP request** (connect 10 s, read 120 s). A request that never got an answer used to hang namer
   for days.
 - `Server API error` log lines now show the HTTP status, method and URL.
+- Results that do not fit at all are no longer logged (`Match was 0.00`): two thirds of the lines of a real log.
 
 ## Stability and data safety
 

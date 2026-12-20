@@ -227,7 +227,8 @@ def __match_weight(result: ComparisonResult) -> float:
         value += 1000.00
         value = (result.name_match + value) if result.name_match else value
 
-    logger.debug('Match was {:.2f} for {}', value, result.name)
+    if value:  # the others were two thirds of the log, they are in the log file of the movie
+        logger.debug('Match was {:.2f} for {}', value, result.name)
 
     return value
 
