@@ -629,8 +629,14 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
     # with the uuid of the best match.
     # Only the match is completed (or the first result), so one request is enough: this loop asked for it once per matching
     # result (with ten phash matches ten times the same scene, and none of them cached when ThePornDB refused them).
-    if any(comparison_result.is_match() for comparison_result in comparison_results):
-        best = ComparisonResults(comparison_results, file_name_parts).get_match() or comparison_results[0]
+    found = ComparisonResults(comparison_results, file_name_parts, namer_config.preferred_studios)
+    best = found.get_match()
+    if best and not best.is_match():
+        logger.info("Nearly exact phash (distance {}), the same runtime and title: '{} - {} - {}'", best.phash_distance, best.looked_up.site, best.looked_up.date, best.looked_up.name)
+    elif not best and any(comparison_result.is_match() for comparison_result in comparison_results):
+        best = comparison_results[0]
+
+    if best:
         uuid = best.looked_up.uuid
         if uuid:
             file_infos: Optional[LookedUpFileInfo] = get_complete_metadataapi_net_fileinfo(file_name_parts, uuid, namer_config)
@@ -638,7 +644,7 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
                 file_infos.original_query = best.looked_up.original_query
                 best.looked_up = file_infos
 
-    return ComparisonResults(comparison_results, file_name_parts)
+    return found
 
 
 def toggle_collected(metadata: LookedUpFileInfo, config: NamerConfig):

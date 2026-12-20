@@ -55,7 +55,11 @@ table.loading > tbody > tr:nth-child(n + 11) {
   display: none;
 }
 
-// Two of the buttons side by side, the name takes all it can get
+// All buttons side by side, the name takes all it can get. Two by two on a phone, nothing was left for the name
 .file-actions {
   min-width: 6.75rem;
+
+  @media (min-width: 768px) {
+    white-space: nowrap;
+  }
 }

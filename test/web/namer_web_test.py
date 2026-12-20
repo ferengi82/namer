@@ -355,8 +355,8 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             browser.refresh()
             wait.until(ready)
             self.assertEqual(rows(), 25)
-            self.assertGreater(browser.execute_script("return document.querySelector('#failed tbody td').offsetWidth"), 150)  # 72 before
-            self.assertEqual(browser.execute_script("return new Set([...document.querySelectorAll('#failed tbody tr:first-child .btn')].map(button => button.offsetTop)).size"), 2)  # rows of buttons
+            self.assertGreater(browser.execute_script("return document.querySelector('#failed tbody td').offsetWidth"), 110)  # 72 before
+            self.assertEqual(browser.execute_script("return new Set([...document.querySelectorAll('#failed tbody tr:first-child .btn')].map(button => button.offsetTop)).size"), 1)  # the buttons are side by side
             browser.execute_script("document.querySelector('#failed').remove(); document.querySelector('#refreshFiles').click()")
             wait.until(ready)
             self.assertEqual(rows(), 25)

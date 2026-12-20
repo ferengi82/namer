@@ -309,6 +309,7 @@ field_info: Dict[str, Tuple[str, Optional[Callable[[Optional[str]], Any]], Optio
     'convert_container_to': ('namer', None, None),
     'sites_with_no_date_info': ('namer', to_str_list_lower, from_str_list_lower),
     'movie_data_preferred': ('namer', to_str_list_lower, from_str_list_lower),
+    'preferred_studios': ('namer', to_str_list_lower, from_str_list_lower),
     'vr_studios': ('namer', to_str_list_lower, from_str_list_lower),
     'vr_tags': ('namer', to_str_list_lower, from_str_list_lower),
     'site_abbreviations': ('namer', to_site_abbreviation, from_site_abbreviation),

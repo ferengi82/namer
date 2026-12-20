@@ -2,9 +2,10 @@ import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path, PurePath
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from pathvalidate import Platform, sanitize_filename
+from unidecode import unidecode
 
 from namer.configuration import NamerConfig
 from namer.fileinfo import FileInfo
@@ -19,6 +20,21 @@ _MAX_STEM_BYTES = _MAX_NAME_BYTES - 16
 
 # Seconds between the runtime of a file and that of its scene: both are rounded, the web ui marks larger differences red
 RUNTIME_TOLERANCE = 2
+
+
+# Bits (of 64) in which the phash of another encoding of a movie may differ, if runtime and title are right as well
+NEARLY_EXACT = 8
+
+
+def _plain(text: Optional[str]) -> str:
+    """
+    Only letters and digits, 'The Ass Factory' and 'assfactory' are the same studio.
+    """
+    return re.sub(r'^the', '', re.sub(r'[\W_]+', '', text or '').casefold())
+
+
+def _words(text: Optional[str]) -> Set[str]:
+    return set(re.findall(r'[^\W_]+', re.sub(r"['’`]", '', unidecode(text or '')).lower()))
 
 
 def _cut(text: str, size: int) -> str:
@@ -425,29 +441,118 @@ class ComparisonResult:
 class ComparisonResults:
     results: List[ComparisonResult]
     fileinfo: Optional[FileInfo]
+    preferred_studios: Sequence[str] = ()
+    """
+    Where to look first for a scene that several studios have, the most important one first.
+    """
 
     def get_match(self) -> Optional[ComparisonResult]:
+        matches = [result for result in self.results or [] if result.is_match()]
+        if not matches:
+            return self.__nearly_exact()
+
+        kept, fitting = self.__one_entry_per_scene(matches)
+        dropped = {id(result) for result in matches} - {id(result) for result in kept}
+        return self.__decide([result for result in self.results if id(result) not in dropped], fitting)
+
+    def __fits(self, result: ComparisonResult) -> bool:
+        duration = self.fileinfo.hashes.duration if self.fileinfo and self.fileinfo.hashes else None
+        return bool(duration and result.looked_up.duration and abs(result.looked_up.duration - duration) <= RUNTIME_TOLERANCE)
+
+    def __one_scene(self, entries: List[ComparisonResult], distance: int) -> bool:
+        """
+        Whether entries of one title are one scene, not the parts of a movie: ThePornDB has those with one title and date as
+        well, most without a runtime. The phash tells, or the runtime of all of them.
+        """
+        if all(result.is_phash_match(distance) for result in entries):
+            return True
+
+        dates = {result.looked_up.date for result in entries}
+        known = bool(self.fileinfo and self.fileinfo.hashes and self.fileinfo.hashes.duration)
+        return len(dates) == 1 and all(dates) and self.__same_runtime(entries) and (not known or any(self.__fits(result) for result in entries))
+
+    @staticmethod
+    def __same_runtime(entries: List[ComparisonResult], none: bool = False) -> bool:
+        durations = [result.looked_up.duration or 0 for result in entries]
+        return min(durations) > 0 and max(durations) - min(durations) <= RUNTIME_TOLERANCE if durations else none
+
+    def __one_entry_per_scene(self, matches: List[ComparisonResult], distance: int = 0) -> Tuple[List[ComparisonResult], List[ComparisonResult]]:
+        """
+        ThePornDB has some scenes several times. Of those at several studios the one of the most preferred studio is kept,
+        of those entered twice by one studio (same title, date and runtime) any. Returns them, and those of them that have
+        the runtime of the file, here or at one of the studios left out.
+        """
+        ranks = {_plain(studio): rank for rank, studio in reversed(list(enumerate(self.preferred_studios)))}
+        scenes: Dict[Tuple, List[ComparisonResult]] = {}
+        for number, result in enumerate(matches):
+            title = _plain(result.looked_up.name)
+            scenes.setdefault((title, result.looked_up.type) if title else (number,), []).append(result)
+
+        chosen: List[ComparisonResult] = []
+        fitting: List[ComparisonResult] = []
+        for entries in scenes.values():
+            kept = entries
+            if self.__one_scene(entries, distance):
+                best = min(ranks.get(_plain(result.looked_up.site), len(ranks)) for result in entries)
+                kept = [result for result in entries if ranks.get(_plain(result.looked_up.site), len(ranks)) == best]
+
+            twins: Dict[Tuple, List[ComparisonResult]] = {}
+            for number, result in enumerate(kept):
+                site, date = _plain(result.looked_up.site), result.looked_up.date
+                twins.setdefault((site, date) if site and date else (number,), []).append(result)
+
+            kept = []
+            for same in twins.values():
+                if len(same) > 1 and self.__one_scene(same, distance) and self.__same_runtime([result for result in same if result.looked_up.duration], True):
+                    same = [min(same, key=lambda result: (not result.is_phash_match(distance), not self.__fits(result), not result.looked_up.duration, str(result.looked_up.uuid)))]
+                kept += same
+
+            chosen += kept
+            fitting += [result for result in kept if self.__fits(result)] or (kept if any(self.__fits(result) for result in entries) else [])
+
+        return chosen, fitting
+
+    def __nearly_exact(self) -> Optional[ComparisonResult]:
+        """
+        Another encoding of a scene has a slightly different phash. It is the only scene with one so similar and with the
+        runtime of the file, and its title is in the file name.
+        """
+        similar = [result for result in self.results or [] if result.is_phash_match(NEARLY_EXACT)]
+        kept, _ = self.__one_entry_per_scene([result for result in similar if self.__fits(result) or not result.looked_up.duration], NEARLY_EXACT)
+        if len(kept) != 1 or not self.__fits(kept[0]):
+            return None
+
+        title, file_name = _words(kept[0].looked_up.name), _words(self.fileinfo.source_file_stem)
+        missing = title - file_name
+        if len(title - missing) < 2 or len(missing) > len(title) / 5 or any(re.search(r'\d', word) for word in missing):
+            return None
+
+        return kept[0]
+
+    def __decide(self, results: List[ComparisonResult], fitting: List[ComparisonResult]) -> Optional[ComparisonResult]:
         match = None
-        if self.results and self.results[0].is_match():
+        if results[0].is_match():
             # verify the match isn't covering over a better namer match, if it is, no match shall be made
             # implying that the site and date on the name of the file may be wrong.   leave it for the user
             # to sort it out.
-            match: Optional[ComparisonResult] = self.results[0]
-            for potential in self.results[1:]:
+            match: Optional[ComparisonResult] = results[0]
+            for potential in results[1:]:
                 # Now that matches are unique in the list, don't match if there are multiple
                 if match:
                     if not match.is_super_match() and potential.is_match() or potential.is_super_match():  # noqa: SIM114
                         match = None
                     elif not match.is_super_match() and not match.is_phash_match() and potential.name_match > match.name_match:
                         match = None
-        return match or self.__same_scene_on_several_sites() or self.__named_by_the_file() or self.__of_the_same_runtime()
 
-    def __same_scene_on_several_sites(self) -> Optional[ComparisonResult]:
+        matches = [result for result in results if result.is_match()]
+        return match or self.__same_scene_on_several_sites(matches) or self.__named_by_the_file(matches) or self.__of_the_same_runtime(matches, fitting)
+
+    @staticmethod
+    def __same_scene_on_several_sites(matches: List[ComparisonResult]) -> Optional[ComparisonResult]:
         """
         ThePornDB lists some scenes under several sites, each with the exact phash of the file. When they are one scene
         (title, date and type), and the file name names exactly one of these sites, that one is meant.
         """
-        matches = [result for result in self.results or [] if result.is_match()]
         scenes = {(re.sub(r'[\W_]+', '', result.looked_up.name or '').casefold(), result.looked_up.date, result.looked_up.type) for result in matches}
         if len(scenes) != 1 or not all(scenes.pop()) or not all(result.is_phash_match() for result in matches):
             return None
@@ -455,13 +560,13 @@ class ComparisonResults:
         named = [result for result in matches if result.site_match]
         return named[0] if len(named) == 1 else None
 
-    def __named_by_the_file(self) -> Optional[ComparisonResult]:
+    @staticmethod
+    def __named_by_the_file(matches: List[ComparisonResult]) -> Optional[ComparisonResult]:
         """
         ThePornDB lists the phash of some movies under an unrelated scene as well. Of several exact phash matches, the one
         whose site and title are in the file name is meant, if the others are far from it: no similar title, or not of the
         date in the file name. Nothing is decided when site and date of the file name are those of another match.
         """
-        matches = [result for result in self.results or [] if result.is_match()]
         named = [result for result in matches if result.site_match and (result.name_match or 0) >= 89.9]
         dated = [result for result in matches if result.site_match and result.date_match]
         if not all(result.is_phash_match() for result in matches):
@@ -475,17 +580,11 @@ class ComparisonResults:
 
         return None
 
-    def __of_the_same_runtime(self) -> Optional[ComparisonResult]:
+    def __of_the_same_runtime(self, matches: List[ComparisonResult], fitting: List[ComparisonResult]) -> Optional[ComparisonResult]:
         """
         Of several matches, the only one with the runtime of the file is meant. Nothing is decided when the file name has
         the site, date and title of another one only.
         """
-        hashes = self.fileinfo.hashes if self.fileinfo else None
-        if not hashes or not hashes.duration:
-            return None
-
-        matches = [result for result in self.results or [] if result.is_match()]
-        fitting = [result for result in matches if result.looked_up.duration and abs(result.looked_up.duration - hashes.duration) <= RUNTIME_TOLERANCE]
         if len(matches) < 2 or len(fitting) != 1:
             return None
 

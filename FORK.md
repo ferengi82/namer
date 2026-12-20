@@ -190,6 +190,13 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Dates anywhere in the name:** a date in front (`2020.01.18 - Title`), at the end, in brackets or with the day first
   (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020"). The same for a date
   followed by technical details only (`Site.Title.2009.10.04.720x540.SD`): all before it was taken for the site.
+- **Preferred studios** (`preferred_studios`, the most important one first; default: The Ass Factory, Jules Jordan, Manuel
+  Ferrara): of a scene that ThePornDB has at several studios (same title, exact phash or same date and runtime) the entry of
+  the first studio in the list is chosen, whatever the file name and the runtime say. `none` switches it off.
+- **Scenes entered twice** by one studio (same title and date, exact phash or the same runtime) no longer block each other.
+  Without a known runtime and phash they are left to the user: many are different parts of one movie.
+- **Nearly exact phash:** a movie without any match is assigned if exactly one scene has a phash that differs in 8 bits at
+  most and the runtime of the file (2 seconds), and its title is in the file name. Such a choice is written to the log.
 - **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
   the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
   site, date and title in the file name are those of another match.
@@ -258,7 +265,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 
 - `retry_time` also accepts `disabled` and `weekly [DAY] HH:MM`; unknown syntax fails loudly at start.
 - New keys, all with defaults, so existing configs keep working: `[namer]` `requests_per_10_seconds`,
-  `requests_per_minute`, `rate_limit_file`; `[watchdog]` `watch_poll_seconds`.
+  `requests_per_minute`, `rate_limit_file`, `preferred_studios`; `[watchdog]` `watch_poll_seconds`.
 - Environment variable `NAMER_INSTANCE_NAME` (optional): name shown in the web UI.
 
 ## Build / CI

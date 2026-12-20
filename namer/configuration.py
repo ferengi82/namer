@@ -234,6 +234,11 @@ class NamerConfig:
     Sequence of sites where movie data should be preferred (movies will be marked scenes instead of movie)
     """
 
+    preferred_studios: Sequence[str]
+    """
+    The studio to choose for a scene that several ones have, the most important one first.
+    """
+
     vr_studios: Sequence[str]
     """
     Sequence of vr studios who's content is all vr content.
@@ -591,6 +596,7 @@ class NamerConfig:
                 'trailer_location': self.trailer_location,
                 'sites_with_no_date_info': self.sites_with_no_date_info,
                 'movie_data_preferred': self.movie_data_preferred,
+                'preferred_studios': self.preferred_studios,
                 'vr_studios': self.vr_studios,
                 'vr_tags': self.vr_tags,
                 'site_abbreviations': {key.pattern: value for key, value in self.site_abbreviations.items()},
