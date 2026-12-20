@@ -429,6 +429,23 @@ def is_relative_to(potential_sub: Optional[Path], potential_parent: Optional[Pat
         return False
 
 
+# All formats namer can handle, the target_extensions of the default config
+VIDEO_EXTENSIONS = frozenset(
+    'mp4 mkv avi mov flv m4v wmv webm ts m2ts mts mpg mpeg divx 3gp ogv asf f4v vob rm rmvb 3g2 qt mk3d ogm mpe m2t tp trp mxf wtv dv'.split()
+)
+
+
+def is_movie_of_ignored_format(path: Path, config: NamerConfig) -> bool:
+    """
+    A movie namer could handle, if only target_extensions had its extension.
+    """
+    extension = path.suffix.lower()[1:]
+    if extension in config.target_extensions or extension not in VIDEO_EXTENSIONS:
+        return False
+
+    return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size
+
+
 def is_interesting_movie(path: Optional[Path], config: NamerConfig) -> bool:
     # the name first: folders hold thousands of pictures, and the disk has to be asked for the rest
     if not path or path.suffix.lower()[1:] not in config.target_extensions:
@@ -442,7 +459,8 @@ def _is_unfinished_movie(path: Path, config: NamerConfig) -> bool:
     A movie rsync is still writing or had to give up, unless the whole one is there as well.
     """
     found = RSYNC_PART.fullmatch(path.name)
-    if not found or Path(found[1]).suffix.lower()[1:] not in config.target_extensions or path.with_name(found[1]).exists():
+    extension = Path(found[1]).suffix.lower()[1:] if found else ''
+    if not found or (extension not in config.target_extensions and extension not in VIDEO_EXTENSIONS) or path.with_name(found[1]).exists():
         return False
 
     return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size
@@ -451,14 +469,18 @@ def _is_unfinished_movie(path: Path, config: NamerConfig) -> bool:
 def is_pack(directory: Optional[Path], config: NamerConfig) -> bool:
     """
     A directory is handled as one scene: only its largest movie is named, the others are deleted or end up
-    beside it. So one with more than one movie (target_extensions, at least min_file_size) must not be processed.
+    beside it. So one with more than one movie (at least min_file_size) must not be processed. Movies of formats
+    missing in target_extensions count as well: they would be deleted just the same.
     A sample does not count: named so (file or folder below the directory) and at most a quarter of the largest movie.
     A movie rsync has not finished (yet) does.
     """
     if not directory or not directory.is_dir():
         return False
 
-    sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_interesting_movie(file, config) or _is_unfinished_movie(file, config)}
+    def is_movie(file: Path) -> bool:
+        return is_interesting_movie(file, config) or is_movie_of_ignored_format(file, config) or _is_unfinished_movie(file, config)
+
+    sizes = {file: file.stat().st_size for file in directory.rglob('*') if is_movie(file)}
     return len(_without_samples(sizes, directory)) > 1
 
 

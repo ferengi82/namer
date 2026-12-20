@@ -25,7 +25,7 @@ from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent,
 from watchdog.observers.api import BaseObserver
 from watchdog.observers.polling import PollingEmitter
 
-from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
+from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_movie_of_ignored_format, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
@@ -345,6 +345,7 @@ class MovieEventHandler(PatternMatchingEventHandler):
         self.__enqueue_work_fn = enqueue_work_fn
         self.__command_queue = command_queue
         self.__packs_reported = set()
+        self.__formats_reported = set()
         self.__arriving: Dict[Path, Arriving] = {}
         self.__lock = RLock()
 
@@ -375,6 +376,7 @@ class MovieEventHandler(PatternMatchingEventHandler):
             return
 
         if not is_interesting_movie(path, self.__namer_config):
+            self.report_ignored_format(path)
             return
 
         if not done_copying(path):
@@ -397,6 +399,15 @@ class MovieEventHandler(PatternMatchingEventHandler):
                 time.sleep(self.__namer_config.queue_sleep_time)
 
         self.prepare_file_for_processing(path)
+
+    def report_ignored_format(self, path: Path):
+        """
+        Says once per extension that its movies stay where they are, else nobody notices.
+        """
+        extension = path.suffix.lower()[1:]
+        if extension not in self.__formats_reported and is_movie_of_ignored_format(path, self.__namer_config):
+            self.__formats_reported.add(extension)
+            logger.warning("Movies of the format '{}' are ignored, it is missing in target_extensions: {}", extension, path)
 
     @logger.catch
     def prepare_file_for_processing(self, path: Path) -> Optional[Path]:
@@ -635,7 +646,12 @@ class MovieWatcher:
                     continue
 
                 relative_path = str(relative)
-                if not self.__namer_config.ignored_dir_regex.search(relative_path) and is_interesting_movie(file, self.__namer_config) and done_copying(file):
+                if self.__namer_config.ignored_dir_regex.search(relative_path):
+                    continue
+
+                if not is_interesting_movie(file, self.__namer_config):
+                    self.__event_handler.report_ignored_format(file)
+                elif done_copying(file):
                     packs.add(self.__event_handler.prepare_file_for_processing(file))
             except OSError as error:
                 logger.warning('Could not take up {}: {}', file, error)

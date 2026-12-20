@@ -55,6 +55,33 @@ class PackTest(unittest.TestCase):
         if not utils.is_debugging():
             logger.remove()
 
+    def test_movies_of_ignored_formats_are_not_deleted(self):
+        """
+        Formats missing in target_extensions were not counted: one mp4 beside them passed for the only movie, and with
+        del_other_files the others were deleted.
+        """
+        with environment(pack_config()) as (_temp_dir, _tpdb, config):
+            config.target_extensions = ['mp4', 'mkv']
+            config.min_file_size = 0
+            movie = new_ea(config.work_dir).get_file()
+            pack = movie.parent
+            others = [pack / 'second.ts', pack / 'third.webm']
+            for other in others:
+                shutil.copy(movie, other)
+            process_file(make_command(pack, config))
+            left = sorted(file.name for file in config.work_dir.parent.rglob('*') if file.suffix in ('.ts', '.webm'))
+            self.assertEqual(left, ['second.ts', 'third.webm'])
+            pack = config.failed_dir / pack.name
+            movie, others = pack / movie.name, [pack / other.name for other in others]
+            self.assertTrue(is_pack(pack, config))
+
+            # neither a small sample nor a script is a movie
+            for other in others:
+                other.unlink()
+            config.min_file_size = movie.stat().st_size / 1024 / 1024 / 2
+            (pack / 'script.ts').write_text('const a = 1')
+            self.assertFalse(is_pack(pack, config))
+
     def test_watchdog_leaves_pack_in_watch_dir(self):
         with environment(pack_config()) as (_temp_dir, _tpdb, config):
             first = new_ea(config.watch_dir, post_stem=' pack').get_file()
