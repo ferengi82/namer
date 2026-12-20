@@ -222,6 +222,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   the background at start: 3–4 s per load with about 2,500 failed files, instead of 134 s cold and 17 s warm.
   The values are read from the JSON of the log without building all its objects: 13 instead of 100 s for the first look
   at 6,230 failed movies, and 1,024 decoded logs no longer stay in memory (100 instead of 252 MB).
+  Every later look takes about 4 instead of 8 s: names are not parsed for a list, the logs are told from the movies by
+  their names, and four files are asked for at the same time (each takes 0.1 ms on mergerfs).
 - `make_command` checks for a movie before parsing the name (the logs in the failed dir were parsed for nothing).
 - **Site names** (parent and network of every search result, up to 25 per search, each a rate limited request) are
   kept per process; the requests cache forgot them after 10 minutes.

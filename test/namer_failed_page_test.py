@@ -11,7 +11,7 @@ import numpy
 
 from namer.command import write_log_file
 from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, SceneHash
-from namer.fileinfo import FileInfo
+from namer.fileinfo import FileInfo, parse_file_name
 from namer.videophash import return_perceptual_hash
 from namer.web import actions
 from test.utils import sample_config
@@ -91,6 +91,33 @@ class FailedPageTest(unittest.TestCase):
                 summary, whole, decoded = self._summaries_of(folder, results, info, change)
                 self.assertEqual(summary, whole)
                 self.assertTrue(decoded)
+
+    def test_a_known_movie_takes_few_looks_at_the_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = sample_config()
+            config.failed_dir = Path(folder)
+            config.min_file_size = 0
+            config.write_namer_failed_log = config.add_columns_from_log = config.add_complete_column = True
+            fileinfo = FileInfo()
+            fileinfo.hashes = return_perceptual_hash(558, '0123456789abcdef', 'd099e6d140d896b4')
+
+            def add(numbers):
+                for number in numbers:
+                    movie = config.failed_dir / f'Site - 2022-01-01 - Title {number}.mp4'
+                    movie.write_bytes(b'movie')
+                    write_log_file(movie, ComparisonResults([], fileinfo), config)
+
+            def looks():
+                actions.get_failed_files(config)
+                with mock.patch('os.stat', wraps=os.stat) as stat, mock.patch('namer.command.parse_file_name', wraps=parse_file_name) as parse:
+                    self.assertTrue(all(file['duration'] == 558 and file['log_time'] for file in actions.get_failed_files(config)))
+                parse.assert_not_called()
+                return stat.call_count
+
+            add(range(10))
+            before = looks()
+            add(range(10, 20))
+            self.assertLessEqual((looks() - before) / 10, 7)  # it and its log, 13 before
 
     def test_decoded_logs_are_not_kept(self):
         self.assertLessEqual(actions._read_failed_log_file.cache_info().maxsize, 16)

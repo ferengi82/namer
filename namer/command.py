@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from platform import system
@@ -520,20 +521,28 @@ def _without_samples(sizes: Dict[Path, int], directory: Path) -> Dict[Path, int]
     return {file: size for file, size in sizes.items() if size * 4 > largest or not SAMPLE.search(str(file.relative_to(directory)))}
 
 
-def gather_target_files_from_dir(dir_to_scan: Path, config: NamerConfig) -> Iterable[Command]:
+# More are no faster on mergerfs
+LOOKS_AT_ONCE = 4
+
+
+def gather_target_files_from_dir(dir_to_scan: Path, config: NamerConfig, parse_names: bool = True) -> Iterable[Command]:
     """
-    Find files to process in a target directory.
+    Find files to process in a target directory. Without parse_names the commands have no parsed_file: for lists only.
     """
     if dir_to_scan and dir_to_scan.is_dir() and dir_to_scan.exists():
         logger.info('Scanning dir {} for sub-dirs/files to process', dir_to_scan)
-        mapped: Iterable = map(lambda file: make_command((dir_to_scan / file), config), dir_to_scan.iterdir())
-        filtered: Iterable[Command] = filter(lambda file: file is not None, mapped)  # type: ignore
-        return filtered
+        # the list tells directories from files, asking for each file takes 0.1 ms on mergerfs: not for the logs at all,
+        # and for several others at the same time
+        with os.scandir(dir_to_scan) as entries:
+            files = [dir_to_scan / entry.name for entry in entries if entry.is_dir() or Path(entry.name).suffix.lower()[1:] in config.target_extensions]
+        with ThreadPoolExecutor(LOOKS_AT_ONCE) as pool:
+            commands = list(pool.map(lambda file: make_command(file, config, parse_name=parse_names), files))
+        return [command for command in commands if command]
 
     return []
 
 
-def __exact_command(target_movie_file: Path, target_dir: Optional[Path], config: NamerConfig) -> Command:
+def __exact_command(target_movie_file: Path, target_dir: Optional[Path], config: NamerConfig, parse_name: bool = True) -> Command:
     """
     Given a target movie file and a target containing directory, parse appropriate names as determined by
     config, aka, "prefer_dir_name_if_available".
@@ -550,7 +559,8 @@ def __exact_command(target_movie_file: Path, target_dir: Optional[Path], config:
         name = target_dir.name + target_movie_file.suffix
         parsed_dir_name = True
 
-    command.parsed_file = parse_file_name(name, config)
+    if parse_name:
+        command.parsed_file = parse_file_name(name, config)
     command.parsed_dir_name = parsed_dir_name
 
     return command
@@ -569,12 +579,12 @@ def find_target_file(root_dir: Path, config: NamerConfig) -> Optional[Path]:
     return min(movies, key=lambda file: (config.target_extensions.index(file.suffix.lower()[1:]), -movies[file]), default=None)
 
 
-def make_command(input_file: Path, config: NamerConfig, nfo: bool = False, inplace: bool = False, uuid: Optional[str] = None, ignore_file_restrictions: bool = False, is_auto: bool = True) -> Optional[Command]:
+def make_command(input_file: Path, config: NamerConfig, nfo: bool = False, inplace: bool = False, uuid: Optional[str] = None, ignore_file_restrictions: bool = False, is_auto: bool = True, parse_name: bool = True) -> Optional[Command]:
     """
     after finding target directory and target movie from input, returns file name descriptors.
     """
     target_dir = input_file if input_file.is_dir() else None
-    target_movie = input_file if not input_file.is_dir() else find_target_file(input_file, config)
+    target_movie = find_target_file(input_file, config) if target_dir else input_file
     if not target_movie:
         return None
 
@@ -582,16 +592,14 @@ def make_command(input_file: Path, config: NamerConfig, nfo: bool = False, inpla
     if not ignore_file_restrictions and not is_interesting_movie(target_movie, config):
         return None
 
-    target_file = __exact_command(target_movie, target_dir, config)
+    target_file = __exact_command(target_movie, target_dir, config, parse_name)
     target_file.input_file = input_file
     target_file.tpdb_id = uuid
     target_file.write_from_nfos = nfo
     target_file.inplace = inplace
     target_file.is_auto = is_auto
 
-    output = target_file if is_interesting_movie(target_file.target_movie_file, config) or ignore_file_restrictions else None
-
-    return output
+    return target_file
 
 
 def make_command_relative_to(input_dir: Path, relative_to: Path, config: NamerConfig, nfo: bool = False, inplace: bool = False, uuid: Optional[str] = None, is_auto: bool = True) -> Optional[Command]:

@@ -4,6 +4,7 @@ Helper functions to tie in to namer's functionality.
 
 import gzip
 import math
+import os
 import shutil
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,7 @@ import orjson
 from loguru import logger
 from werkzeug.routing import Rule
 
-from namer.command import Command, gather_target_files_from_dir, is_interesting_movie, is_relative_to
+from namer.command import LOOKS_AT_ONCE, Command, gather_target_files_from_dir, is_interesting_movie, is_relative_to
 from namer.comparison_results import ComparisonResults, SceneType
 from namer.configuration import NamerConfig
 from namer.fileinfo import FileInfo, parse_file_name
@@ -48,12 +49,12 @@ def get_failed_files(config: NamerConfig) -> List[Dict]:
     """
     Get failed files to rename.
     """
-    commands = list(gather_target_files_from_dir(config.failed_dir, config))
+    commands = list(gather_target_files_from_dir(config.failed_dir, config, False))
     files = commands_to_file_infos(commands, config)
 
     # forget files no longer there
     movies = {command.target_movie_file for command in commands}
-    logs = {movie.parent / (movie.stem + '_namer.json.gz') for movie in movies}
+    logs = {_log_of(movie) for movie in movies}
     for kept, present in ((_summaries, logs), (_durations, movies)):
         for gone in [path for path in kept if path not in present]:
             kept.pop(gone, None)
@@ -99,7 +100,8 @@ def commands_to_file_infos(commands: List[Command], config: NamerConfig) -> List
         with _reading_new_files, ThreadPoolExecutor(_READERS) as pool:
             files = list(pool.map(to_file_info, commands))
     else:
-        files = [to_file_info(command) for command in commands]
+        with ThreadPoolExecutor(LOOKS_AT_ONCE) as pool:
+            files = list(pool.map(to_file_info, commands))
 
     return [file for file in files if file]
 
@@ -109,8 +111,12 @@ def _has_new_files(commands: List[Command], config: NamerConfig) -> bool:
     if not (config.failed_dir and config.write_namer_failed_log and config.add_columns_from_log):
         return False
 
-    movies = [command.target_movie_file for command in commands if command.target_movie_file.is_relative_to(config.failed_dir)]
-    return any(movie not in _durations and movie.parent / (movie.stem + '_namer.json.gz') not in _summaries for movie in movies)
+    movies = [command.target_movie_file for command in commands]
+    return any(movie not in _durations and _log_of(movie) not in _summaries and movie.is_relative_to(config.failed_dir) for movie in movies)
+
+
+def _log_of(movie: Path) -> Path:
+    return movie.with_name(movie.stem + '_namer.json.gz')
 
 
 def command_to_file_info(command: Command, config: NamerConfig, failed_root: Optional[Path] = None) -> Dict:
@@ -129,9 +135,16 @@ def command_to_file_info(command: Command, config: NamerConfig, failed_root: Opt
         'size': stat.st_size,
     }
 
+    log_file, log_stat = _log_of(command.target_movie_file), None
+    if config and config.write_namer_failed_log and (config.add_columns_from_log or config.add_complete_column) and sub_path:
+        try:
+            log_stat = log_file.stat()
+        except OSError:
+            pass  # no log
+
     percentage, phash, oshash, duration, duration_match = 0.0, '', '', 0, None
     if config and config.write_namer_failed_log and config.add_columns_from_log and sub_path:
-        summary = log_summary(sub_path, config)
+        summary = log_summary(log_file, log_stat) if log_stat else None
         scene_duration = None
         if summary:
             percentage, phash, oshash, duration, scene_duration = summary
@@ -148,14 +161,7 @@ def command_to_file_info(command: Command, config: NamerConfig, failed_root: Opt
     res['duration'] = duration
     res['duration_match'] = duration_match
 
-    log_time = 0
-    if config and config.add_complete_column and config.write_namer_failed_log and sub_path:
-        log_file = command.target_movie_file.parent / (command.target_movie_file.stem + '_namer.json.gz')
-        if log_file.is_file():
-            log_stat = log_file.stat()
-            log_time = int(log_stat.st_ctime)
-
-    res['log_time'] = log_time
+    res['log_time'] = int(log_stat.st_ctime) if log_stat and config.add_complete_column else 0
 
     return res
 
@@ -294,15 +300,8 @@ _summaries: Dict[Path, tuple] = {}
 _durations: Dict[Path, tuple] = {}
 
 
-def log_summary(name: str, config: NamerConfig) -> Optional[tuple]:
-    """(percentage, phash, oshash, duration, scene_duration) of a failed file's log, or None without a log"""
-    file = config.failed_dir / name
-    file = file.parent / (file.stem + '_namer.json.gz')
-    try:
-        stat = file.stat()
-    except OSError:
-        return None
-
+def log_summary(file: Path, stat: os.stat_result) -> Optional[tuple]:
+    """(percentage, phash, oshash, duration, scene_duration) of a failed file's log, or None if it has none"""
     key = (stat.st_size, stat.st_mtime)
     kept = _summaries.get(file)
     if kept and kept[0] == key:

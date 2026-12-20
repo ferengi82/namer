@@ -191,7 +191,7 @@ def retry_failed(namer_config: NamerConfig):
     # move all files back to watch dir: listed first (not while the dir changes), one that cannot move does not stop
     # the others
     moved, failed = 0, 0
-    for file in list(gather_target_files_from_dir(namer_config.failed_dir, namer_config)):
+    for file in list(gather_target_files_from_dir(namer_config.failed_dir, namer_config, False)):
         if is_pack(file.target_directory, namer_config):
             logger.warning('Not retried, directory holds several movies: {}', file.target_directory)
             continue
