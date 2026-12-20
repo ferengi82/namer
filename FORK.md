@@ -193,6 +193,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
   the movie was replaced by its first part. The source is now kept.
 - **Odd frame sizes:** movies with an odd width or height (641x361) can be re-encoded to mp4 and played in the browser.
+- **phash of mpg, vob and ts:** ffmpeg finds no key picture before the one asked for in these containers and takes a later
+  one, so the phash is not the one of the same movie as mp4 (24 of 26 real ones), or there is none. If it finds no match,
+  the movie is searched for once more with the phash of the exact pictures. The one sent to ThePornDB stays the same.
 - **phash with any ffmpeg:** the videohashes tool refused an installed ffmpeg built without certain options (Homebrew's
   on macOS) and tried to download one from an address that is gone, so there was never a phash. It now uses the
   installed one.

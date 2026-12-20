@@ -31,6 +31,7 @@ from namer.moviexml import parse_movie_xml_file, write_nfo
 from namer.mutagen import TAGGABLE_SUFFIXES, update_mp4_file
 from namer.name_formatter import PartialFormatter
 from namer.videophash import PerceptualHash, return_perceptual_hash
+from namer.videophash.videophash import is_mpeg_container
 
 DESCRIPTION = """
     Namer, the porndb local file renamer. It can be a command line tool to rename mp4/mkv/avi/mov/flv files and to embed tags in mp4s,
@@ -389,7 +390,21 @@ def search_movie(command: Command) -> Tuple[ComparisonResults, Optional[Perceptu
     if results and phash and str(phash.phash) == str(known.phash):
         return results, phash
 
-    return search(phash), phash
+    results = search(phash)
+    if results.get_match() or not is_mpeg_container(command.target_movie_file):
+        return results, phash
+
+    # ThePornDB knows the movie as mp4 more likely, its phash is of other pictures than the one of a mpg or ts
+    exact = command.config.vph_alt.get_hashes(command.target_movie_file, max_workers=command.config.max_ffmpeg_workers, use_gpu=bool(command.config.use_gpu), exact=True)
+    if not exact or (phash and str(exact.phash) == str(phash.phash)):
+        return results, phash
+
+    by_exact = search(exact)
+    if by_exact.get_match() or not phash:
+        return by_exact, phash or exact
+
+    command.parsed_file.hashes = phash
+    return results, phash
 
 
 def find_known_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash]:

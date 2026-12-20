@@ -25,6 +25,15 @@ def default_workers(width: int, height: int) -> int:
     return min(_cores(), 8 if width * height > 4096 * 2304 else 16)
 
 
+MPEG_CONTAINERS = frozenset('mpg mpeg mpe vob ts m2ts mts m2t tp trp'.split())
+# x264 sets a key picture at least every 250 pictures (10 s). Takes 1-8 s for a movie.
+LEAD_SECONDS = 12
+
+
+def is_mpeg_container(file: Path) -> bool:
+    return file.suffix.lower()[1:] in MPEG_CONTAINERS
+
+
 class VideoPerceptualHash:
     __screenshot_width: int = 160
     __columns: int = 5
@@ -35,7 +44,11 @@ class VideoPerceptualHash:
     def __init__(self, ffmpeg: FFMpeg):
         self.__ffmpeg = ffmpeg
 
-    def get_hashes(self, file: Path, max_workers: Optional[int] = None, use_gpu: bool = False) -> Optional[PerceptualHash]:
+    def get_hashes(self, file: Path, max_workers: Optional[int] = None, use_gpu: bool = False, exact: bool = False) -> Optional[PerceptualHash]:
+        """
+        exact: of the very pictures asked for, in MPEG_CONTAINERS too. Stash and the videohashes tool take later ones there.
+        """
+        lead = LEAD_SECONDS if exact and is_mpeg_container(file) else 0
         data = None
 
         probe = self.__ffmpeg.ffprobe(file)
@@ -48,11 +61,11 @@ class VideoPerceptualHash:
 
         # rounded as Stash does it: the screenshots have to be of the same moments
         duration = self.__rounded(probe.get_format().duration)
-        phash = self.get_phash(file, duration, max_workers, use_gpu)
+        phash = self.get_phash(file, duration, max_workers, use_gpu, lead)
         if not phash and video and 0 < video.duration < self.__last_screenshot(duration) + 1:
             # The sound goes on after the picture has ended (by hours in some files), so the last screenshots are empty.
             # The length of the picture gives the phash ThePornDB knows such movies by, together with the length of the file.
-            phash = self.get_phash(file, self.__rounded(video.duration), max_workers, use_gpu)
+            phash = self.get_phash(file, self.__rounded(video.duration), max_workers, use_gpu, lead)
 
         if phash:
             file_oshash = self.get_oshash(file)
@@ -69,29 +82,29 @@ class VideoPerceptualHash:
         chunk_count = self.__columns * self.__rows
         return 0.05 * duration + (chunk_count - 1) * (0.9 * duration) / chunk_count
 
-    def get_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> Optional[imagehash.ImageHash]:
+    def get_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, lead: float = 0) -> Optional[imagehash.ImageHash]:
         stat = file.stat()
-        return self._get_phash(file, duration, max_workers, use_gpu, stat.st_size, stat.st_mtime)
+        return self._get_phash(file, duration, max_workers, use_gpu, lead, stat.st_size, stat.st_mtime)
 
     @lru_cache(maxsize=1024)  # noqa: B019
-    def _get_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, file_size: int, file_update: float) -> Optional[imagehash.ImageHash]:
+    def _get_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, lead: float, file_size: int, file_update: float) -> Optional[imagehash.ImageHash]:
         logger.info(f'Calculating phash for file "{file}"')
-        phash = self.__calculate_phash(file, duration, max_workers, use_gpu)
+        phash = self.__calculate_phash(file, duration, max_workers, use_gpu, lead)
         return phash
 
-    def __calculate_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> Optional[imagehash.ImageHash]:
+    def __calculate_phash(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, lead: float) -> Optional[imagehash.ImageHash]:
         phash = None
 
-        thumbnail_image = self.__generate_image_thumbnail(file, duration, max_workers, use_gpu)
+        thumbnail_image = self.__generate_image_thumbnail(file, duration, max_workers, use_gpu, lead)
         if thumbnail_image:
             phash = imagehash.phash(thumbnail_image)
 
         return phash
 
-    def __generate_image_thumbnail(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> Optional[Image.Image]:
+    def __generate_image_thumbnail(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, lead: float) -> Optional[Image.Image]:
         thumbnail_image = None
 
-        thumbnail_list = self.__generate_thumbnails(file, duration, max_workers, use_gpu)
+        thumbnail_list = self.__generate_thumbnails(file, duration, max_workers, use_gpu, lead)
         if thumbnail_list:
             thumbnail_image = self.__concat_images(thumbnail_list)
 
@@ -115,7 +128,7 @@ class VideoPerceptualHash:
         checksum = file_size + sum(struct.unpack(f'<{words}Q', head[: words * 8])) + sum(struct.unpack(f'<{words}Q', tail[: words * 8]))
         return f'{checksum & 0xFFFFFFFFFFFFFFFF:016x}'
 
-    def __generate_thumbnails(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool) -> List[Image.Image]:
+    def __generate_thumbnails(self, file: Path, duration: float, max_workers: Optional[int], use_gpu: bool, lead: float) -> List[Image.Image]:
         chunk_count = self.__columns * self.__rows
         offset = 0.05 * duration
         step_size = (0.9 * duration) / chunk_count
@@ -127,7 +140,7 @@ class VideoPerceptualHash:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             for idx in range(chunk_count):
                 time = offset + (idx * step_size)
-                future = executor.submit(self.__ffmpeg.extract_screenshot, file, time, self.__screenshot_width, use_gpu)
+                future = executor.submit(self.__ffmpeg.extract_screenshot, file, time, self.__screenshot_width, use_gpu, lead)
                 queue.append(future)
 
         concurrent.futures.wait(queue)

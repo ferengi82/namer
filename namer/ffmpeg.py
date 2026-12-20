@@ -486,7 +486,11 @@ class FFMpeg:
         # Nor must what was there before: ffmpeg leaves an existing file alone, and returns 0 as well
         return process.returncode == 0 and not _has_disk_error(stderr) and 'already exists. Exiting' not in stderr, stderr
 
-    def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False) -> Image.Image:
+    def extract_screenshot(self, file: Path, screenshot_time: float, screenshot_width: int = -1, use_gpu: bool = False, lead: float = 0) -> Image.Image:
+        """
+        lead: so many seconds before the picture ffmpeg starts to decode. It has to be given for mpeg containers: without an
+        index ffmpeg finds no key picture before the one asked for, and takes the next one after it.
+        """
         input_args = {}
         if use_gpu:
             input_args['hwaccel'] = 'auto'
@@ -494,13 +498,16 @@ class FFMpeg:
             # several run at once: as fast as one thread per core, with half the memory for a 4k movie
             input_args['threads'] = 4
 
+        lead = min(lead, screenshot_time)
+        output_args = {'ss': lead} if lead else {}
+
         # fmt: off
         out, _ = (
             ffmpeg
-            .input(file, ss=screenshot_time, **input_args)
+            .input(file, ss=screenshot_time - lead if lead else screenshot_time, **input_args)
             # not .filter(): that takes the first video stream, which may be an embedded poster. So ffmpeg chooses, as
             # it does for the videohashes tool
-            .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp', vf=f'scale={screenshot_width}:-2')
+            .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp', vf=f'scale={screenshot_width}:-2', **output_args)
             .run(quiet=True, capture_stdout=True, cmd=self.__ffmpeg_cmd)
         )
         out = BytesIO(out)
