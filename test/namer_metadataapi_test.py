@@ -73,7 +73,7 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
         The best result was completed once for every matching result
         """
         def result(number):
-            return SimpleNamespace(is_match=lambda: True, is_super_match=lambda: False, is_phash_match=lambda distance=0: False, phash_distance=None, site_match=False, date_match=False, name_match=0, name=f'scene {number}', looked_up=SimpleNamespace(uuid=f'scenes/{number}', original_query=None, site=None, name=f'scene {number}', date=None, type=None))
+            return SimpleNamespace(is_match=lambda: True, is_super_match=lambda: False, is_phash_match=lambda distance=0: False, phash_distance=None, site_match=False, date_match=False, name_match=0, name=f'scene {number}', looked_up=SimpleNamespace(uuid=f'scenes/{number}', original_query=None, site=None, name=f'scene {number}', date=None, duration=None, type=None))
 
         results = [result(1), result(2), result(3)]
         with (

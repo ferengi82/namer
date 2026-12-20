@@ -456,13 +456,33 @@ class ComparisonResults:
     """
 
     def get_match(self) -> Optional[ComparisonResult]:
-        matches = [result for result in self.results or [] if result.is_match()]
+        results = self.__without_wrong_phashes()
+        matches = [result for result in results if result.is_match()]
         if not matches:
-            return self.__as_the_file_name_says(self.results or []) or self.__nearly_exact()
+            return self.__as_the_file_name_says(results) or self.__nearly_exact(results)
 
         kept, fitting = self.__one_entry_per_scene(matches)
         dropped = {id(result) for result in matches} - {id(result) for result in kept}
-        return self.__decide([result for result in self.results if id(result) not in dropped], fitting)
+        return self.__decide([result for result in results if id(result) not in dropped], fitting)
+
+    def __without_wrong_phashes(self) -> List[ComparisonResult]:
+        """
+        Anyone can send a phash to ThePornDB, to the wrong scene as well: the phash alone does not do if the entry has clearly
+        another runtime than the file and its title is not in the file name either. Unless another studio has that scene too.
+        """
+        duration = self.fileinfo.hashes.duration if self.fileinfo and self.fileinfo.hashes else None
+
+        def wrong(result: ComparisonResult) -> bool:
+            other = result.looked_up.duration
+            if not duration or not other or not result.is_phash_match() or result.is_name_match():
+                return False
+
+            return abs(other - duration) > max(60, max(other, duration) / 10) and not _has_title(self.fileinfo.source_file_stem, result.looked_up.name)
+
+        suspects = [result for result in self.results or [] if wrong(result)]
+        titles = {_plain(result.looked_up.name) for result in self.results or [] if result.is_phash_match() and all(result is not suspect for suspect in suspects)} - {''}
+        dropped = {id(result) for result in suspects if _plain(result.looked_up.name) not in titles}
+        return [result for result in self.results or [] if id(result) not in dropped]
 
     def __fits(self, result: ComparisonResult) -> bool:
         duration = self.fileinfo.hashes.duration if self.fileinfo and self.fileinfo.hashes else None
@@ -521,12 +541,12 @@ class ComparisonResults:
 
         return chosen, fitting
 
-    def __nearly_exact(self) -> Optional[ComparisonResult]:
+    def __nearly_exact(self, results: List[ComparisonResult]) -> Optional[ComparisonResult]:
         """
         Another encoding of a scene has a slightly different phash. It is the only scene with one so similar and with the
         runtime of the file, and its title is in the file name.
         """
-        similar = [result for result in self.results or [] if result.is_phash_match(NEARLY_EXACT)]
+        similar = [result for result in results if result.is_phash_match(NEARLY_EXACT)]
         kept, _ = self.__one_entry_per_scene([result for result in similar if self.__fits(result) or not result.looked_up.duration], NEARLY_EXACT)
         if len(kept) != 1 or not self.__fits(kept[0]):
             return None

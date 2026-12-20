@@ -136,7 +136,7 @@ class NearlyExact(Choice):
         self.assertEqual(self.found(entry('mf', 'Manuel Ferrara', distance=2), entry('jj', 'Jules Jordan', distance=4), name=self.NAME), 'jj')
 
     def test_never_against_an_exact_match(self):
-        others = entry('2', 'Site', title='Another One', duration=900), entry('3', 'Site', title='And Another', duration=800)
+        others = entry('2', 'Site', title='Another One', duration=2400), entry('3', 'Site', title='And Another', duration=2600)
         self.assertIsNone(self.found(entry('1', 'Site', distance=2), *others, name=self.NAME))
 
     def test_the_scene_is_looked_up(self):
@@ -200,6 +200,31 @@ class AsTheFileNameSays(Choice):
             self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), name=self.NAME), 'pn', change)
             self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), other, name=self.NAME), 'pn', change)
         self.assertIsNone(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0}), name="Don't Tell Her I Like That #05.mp4"))
+
+
+class WrongPhashAtTheEntry(Choice):
+    """'Alina Lopez - OnlyFans ... .mkv' (912 s) became 'Bimbo Fucking Mood' (1980 s, Maddie Perez): someone had sent its phash there"""
+
+    def test_other_runtime_and_title(self):
+        for duration in (1980, 9000):
+            self.assertIsNone(self.found(entry('1', 'Site', duration=duration), duration=912))
+        self.assertIsNone(self.found(entry('1', 'Site', title='Gangland Super Gang Bang #03', duration=1928), name='Other - 2011-06-05 - Gangland #78.mp4', duration=2750))
+
+    def test_one_of_them_fits(self):
+        self.assertEqual(self.found(entry('1', 'Site', duration=1980), duration=None), '1')
+        self.assertEqual(self.found(entry('1', 'Site', duration=None), duration=912), '1')
+        self.assertEqual(self.found(entry('1', 'Site', duration=2400)), '1')
+        self.assertEqual(self.found(entry('1', 'Site', duration=100), duration=50), '1')
+        self.assertEqual(self.found(entry('1', 'Site', duration=1980), name=f'{TITLE}.mp4', duration=912), '1')
+        self.assertEqual(self.found(entry('1', 'Site', duration=1980, name_match=100.0, site_match=True, date_match=True), duration=912), '1')
+
+    def test_it_does_not_block_another_entry(self):
+        wrong = entry('1', 'Site', title='Quite Another One', duration=9000)
+        self.assertEqual(self.found(wrong, entry('2', 'Other Site')), '2')
+        self.assertEqual(self.found(wrong, entry('2', 'Other Site', distance=2), name=f'{TITLE}.mp4'), '2')
+
+    def test_preferred_studio_stays_preferred(self):
+        self.assertEqual(self.found(entry('jj', 'Jules Jordan', duration=1000), entry('mf', 'Manuel Ferrara')), 'jj')
 
 
 if __name__ == '__main__':
