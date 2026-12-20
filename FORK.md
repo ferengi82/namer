@@ -203,7 +203,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Waiting for other files** (`extra_sleep_time`, with `del_other_files`): movies that arrive together wait together.
   Before, each waited its 30 seconds after the one before it, 56 movies for 28 minutes. A stop no longer waits for it.
 - **Watch dir polling** every `watch_poll_seconds` (new, default 10, in `[watchdog]`) instead of every second; one scan
-  of a watch dir with about 8,200 entries took 0.76 s.
+  of a watch dir with about 8,200 entries took 0.76 s. The time of creation is asked for new and changed files
+  only, not for every file in each scan: some 37% less CPU time with 15,000 files in the watch dir.
 - **Tagging without writing the movie again:** where the file system can share blocks (zfs with block cloning, btrfs, xfs,
   also through mergerfs), the tagged file takes over the blocks of the movie: 6 GB on zfs in 2-3 s instead of 56 s. For
   that the index is filled up to the next block, by up to 1 MiB on zfs. Elsewhere the movie is copied as before. Size

@@ -24,6 +24,7 @@ from loguru import logger
 from watchdog.events import FileAttribEvent, FileModifiedEvent, FileSystemEvent, FileSystemMovedEvent, PatternMatchingEventHandler
 from watchdog.observers.api import BaseObserver
 from watchdog.observers.polling import PollingEmitter
+from watchdog.utils.dirsnapshot import DirectorySnapshot
 
 from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_movie_of_ignored_format, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
@@ -294,8 +295,47 @@ def is_fs_case_sensitive():
         return not Path(tmp_file.name.lower()).is_file()
 
 
+def _state_of(stat: os.stat_result) -> tuple:
+    # the ctime alone is not enough: within a few milliseconds it stays the same
+    return stat.st_ino, stat.st_dev, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size
+
+
+class Snapshot(DirectorySnapshot):
+    """
+    Asks for the time of creation of new and changed files only. The library does so for every file in each scan, more than
+    half of the time it took. A file replaced by another one has a new ctime, even under the same inode.
+    """
+
+    def __init__(self, path: str, previous: Optional['Snapshot'], **kwargs):
+        self.__previous = previous
+        self.__previous_paths = previous.paths if previous is not None else set()  # a new set on each access
+        self.__known: Dict[str, Optional[int]] = {}
+        super().__init__(path, **kwargs)
+        self.__previous, self.__previous_paths = None, set()  # or each one would keep all before it in memory
+
+    def birthtime(self, path):
+        if path in self.__known:
+            return self.__known[path]
+
+        if self.__previous is not None and path in self.__previous_paths:
+            if _state_of(self.__previous.stat_info(path)) == _state_of(self.stat_info(path)):
+                self.__known[path] = self.__previous.birthtime(path)
+                return self.__known[path]
+
+        return super().birthtime(path)
+
+
 class NoticingEmitter(PollingEmitter):
     """Notes on each event when it was seen: the events are worked off one after the other, some much later."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.__last: Optional[Snapshot] = None
+        self._take_snapshot = self.__snapshot
+
+    def __snapshot(self) -> Snapshot:
+        self.__last = Snapshot(self.watch.path, self.__last, recursive=self.watch.is_recursive)
+        return self.__last
 
     def queue_event(self, event: FileSystemEvent) -> None:
         event.noticed = time.time()  # type: ignore[attr-defined]
