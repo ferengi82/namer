@@ -49,3 +49,13 @@ $gender-colours: (
     object-fit: contain;
   }
 }
+
+// All files are in the page until DataTables has taken over the rows, the layout of thousands took 3 s
+table.loading > tbody > tr:nth-child(n + 11) {
+  display: none;
+}
+
+// Two of the buttons side by side, the name takes all it can get
+.file-actions {
+  min-width: 6.75rem;
+}

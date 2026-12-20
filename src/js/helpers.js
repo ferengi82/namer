@@ -39,7 +39,8 @@ export class Helpers {
   }
 
   static setTableSort (selector, tableButtons) {
-    Helpers.#table = new DataTable($(selector).children('table'), {
+    const table = $(selector).children('table')
+    Helpers.#table = new DataTable(table, {
       stateSave: true,
       stateSaveCallback: function (settings, data) {
         localStorage.setItem('DataTables_' + settings.sInstance, JSON.stringify(data))
@@ -63,6 +64,7 @@ export class Helpers {
       ]
     })
 
+    table.removeClass('loading') // only the rows of the first page are left, see main.scss
     tableButtons.empty()
     Helpers.#table.buttons().container().appendTo(tableButtons)
   }

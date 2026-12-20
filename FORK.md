@@ -224,6 +224,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   at 6,230 failed movies, and 1,024 decoded logs no longer stay in memory (100 instead of 252 MB).
   Every later look takes about 4 instead of 8 s: names are not parsed for a list, the logs are told from the movies by
   their names, and four files are asked for at the same time (each takes 0.1 ms on mergerfs).
+  In the browser the list is there after 2 instead of 6 s: the layout of the rows not shown is not computed any more.
+  With all columns switched on the file name had 72 pixels, now it gets the room the other columns do not need.
 - `make_command` checks for a movie before parsing the name (the logs in the failed dir were parsed for nothing).
 - **Site names** (parent and network of every search result, up to 25 per search, each a rate limited request) are
   kept per process; the requests cache forgot them after 10 minutes.

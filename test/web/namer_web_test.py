@@ -15,7 +15,11 @@ from selenium.webdriver.safari.service import Service as SafariService
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.wait import WebDriverWait
 
+from namer.command import write_log_file
+from namer.comparison_results import ComparisonResults
 from namer.configuration import NamerConfig
+from namer.fileinfo import FileInfo
+from namer.videophash import return_perceptual_hash
 from namer.watchdog import create_watcher
 from test import utils
 from test.namer_metadataapi_test import environment
@@ -314,6 +318,48 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
                 wait.until(lambda _: files() == ['two.mp4'])
                 self.assertFalse((config.failed_dir / 'one.mp4').exists())
                 self.assertEqual(browser.find_elements(By.ID, 'actionError'), [])
+
+    def test_list_with_all_columns(self):
+        """
+        The rows beyond the first ten are hidden only until the table is set up, and the name has room beside all columns.
+        """
+        config = sample_config()
+        config.web = True
+        config.web_root = '/namer'
+        config.host = '127.0.0.1'
+        config.port = 0
+        config.min_file_size = 0
+        config.allow_delete_files = True
+        config.write_namer_failed_log = config.add_columns_from_log = config.add_complete_column = True
+        with make_test_context(config) as (_temp_dir, _watcher, browser, _mock_tpdb):
+            wait = WebDriverWait(browser, 20, poll_frequency=0.05)
+            browser.set_window_size(1600, 1000)
+            fileinfo = FileInfo()
+            fileinfo.hashes = return_perceptual_hash(558, '0123456789abcdef', 'd099e6d140d896b4')
+            for number in range(30):
+                movie = config.failed_dir / f'Site.2022.01.01.A.Title.As.Long.As.They.Usually.Are.{number:02d}.mp4'
+                movie.write_bytes(b'x')
+                write_log_file(movie, ComparisonResults([], fileinfo), config)
+
+            def rows():
+                return browser.execute_script("return [...document.querySelectorAll('#failed tbody tr')].filter(row => row.offsetHeight > 0).length")
+
+            def ready(driver):
+                return driver.execute_script("return document.querySelectorAll('#tableButtons button').length > 0 && !!document.querySelector('#failed') && window.jQuery.active === 0")
+
+            browser.refresh()
+            wait.until(ready)
+            self.assertEqual(rows(), 10)
+            browser.execute_script("const e = document.querySelector('.dt-length select'); e.value = '25'; e.dispatchEvent(new Event('change', {bubbles: true}))")
+            wait.until(lambda _: rows() == 25)
+            browser.refresh()
+            wait.until(ready)
+            self.assertEqual(rows(), 25)
+            self.assertGreater(browser.execute_script("return document.querySelector('#failed tbody td').offsetWidth"), 150)  # 72 before
+            self.assertEqual(browser.execute_script("return new Set([...document.querySelectorAll('#failed tbody tr:first-child .btn')].map(button => button.offsetTop)).size"), 2)  # rows of buttons
+            browser.execute_script("document.querySelector('#failed').remove(); document.querySelector('#refreshFiles').click()")
+            wait.until(ready)
+            self.assertEqual(rows(), 25)
 
     def test_parrot(self):
         with ParrotWebServer() as parrot:
