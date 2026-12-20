@@ -2,6 +2,7 @@
 Which of several copies of one scene is kept (the others are deleted with preserve_duplicates off).
 """
 
+import tempfile
 import unittest
 from itertools import permutations
 from pathlib import Path
@@ -12,8 +13,8 @@ from namer.ffmpeg import _parse_ffprobe_output
 from test.utils import sample_config
 
 
-def _probe(height: int, codec: str, stream_duration=None, format_duration='100'):
-    stream = {'index': 0, 'codec_type': 'video', 'codec_name': codec, 'height': height, 'disposition': {'default': 1, 'attached_pic': 0}}
+def _probe(height: int, codec: str, stream_duration=None, format_duration='100', width=1920):
+    stream = {'index': 0, 'codec_type': 'video', 'codec_name': codec, 'height': height, 'width': width, 'disposition': {'default': 1, 'attached_pic': 0}}
     if stream_duration is not None:
         stream['duration'] = stream_duration
     return _parse_ffprobe_output({'streams': [stream], 'format': {'duration': format_duration}})
@@ -62,6 +63,51 @@ class BestMovieTest(unittest.TestCase):
             for movies in permutations(probes):
                 with self.subTest(movies=movies):
                     self.assertEqual(selected_best_movie(list(movies), config), Path('whole.mp4'))
+
+
+class LargerCopyTest(unittest.TestCase):
+    """Of two 480p copies in h264 the one of 371 MB was kept, the one of 701 MB deleted"""
+
+    def best(self, *copies):
+        """Each copy is its size and what ffprobe says. Returns the size of the one kept, the first one was there before"""
+        config = sample_config()
+        config.max_desired_resolutions = -1
+        config.desired_codec = ['av1', 'hevc', 'h264']
+        with tempfile.TemporaryDirectory() as tmpdir:
+            probes = {}
+            for number, (size, probe) in enumerate(copies):
+                movie = Path(tmpdir) / f'{number}.mp4'
+                movie.write_bytes(b'0' * size)
+                probes[movie.name] = probe
+            with patch.object(type(config.ffmpeg), 'ffprobe', side_effect=lambda file: probes[file.name]):
+                return selected_best_movie([str(Path(tmpdir) / name) for name in probes], config).stat().st_size
+
+    def test_larger_one_of_the_same_kind(self):
+        same = _probe(480, 'h264')
+        self.assertEqual(self.best((371, same), (701, same)), 701)
+        self.assertEqual(self.best((701, same), (371, same)), 701)
+        for sizes in permutations((371, 500, 701)):
+            self.assertEqual(self.best(*((size, same) for size in sizes)), 701)
+
+    def test_about_the_same_size(self):
+        # the tags and the poster make a difference as well: the one that was there stays
+        same = _probe(480, 'h264')
+        self.assertEqual(self.best((1000, same), (1090, same)), 1000)
+        self.assertEqual(self.best((1090, same), (1000, same)), 1090)
+
+    def test_codec_resolution_and_runtime_go_first(self):
+        small = 100, _probe(1080, 'hevc')
+        for other in (_probe(1080, 'h264'), _probe(720, 'hevc'), _probe(1080, 'hevc', format_duration='90'), _probe(1080, 'mpeg4')):
+            self.assertEqual(self.best(small, (900, other)), 100)
+            self.assertEqual(self.best((900, other), small), 100)
+
+    def test_not_of_the_same_kind(self):
+        # both codecs are not among the desired ones, the sizes tell nothing
+        self.assertEqual(self.best((100, _probe(1080, 'vp9')), (900, _probe(1080, 'mpeg2video'))), 100)
+        self.assertEqual(self.best((100, _probe(480, 'h264', width=854)), (900, _probe(480, 'h264', width=640))), 100)
+
+    def test_unreadable_one_never_wins(self):
+        self.assertEqual(self.best((100, _probe(480, 'h264')), (900, None)), 100)
 
 
 if __name__ == '__main__':

@@ -241,7 +241,8 @@ use_disambiguation = False
 
 # If this is set to false duplicates will be discarded, and a rough selection criteria can be configured below
 # to select the retained video. Only movies of the same runtime (2 seconds) are duplicates: different scenes may share
-# site, date and title, they are all kept.
+# site, date and title, they are all kept. The longer, then the one of the higher resolution, then the one of the more
+# desired codec is kept. If all that is the same, the one that is more than 10% larger.
 preserve_duplicates = True
 
 # If set to -1, no max resolution is set.   Others selecting 720, 1080, 2160, 4380, etc will limit retained videos

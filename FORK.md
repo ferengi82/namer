@@ -199,6 +199,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **The whole file name decides:** when site, date, title and runtime of the file are those of exactly one entry, it is
   chosen, also if the exact phash is at the entry of another site for the same scene (one of a preferred studio goes first).
   If the phash belongs to another title, or to another number of a series, the movie is left to the user.
+- **The larger copy is kept** (`preserve_duplicates = False`) if runtime, resolution and codec are the same and it is more
+  than 10% larger. The one that was there first was kept, 371 MB instead of 701.
 - **Wrong phashes at ThePornDB:** anyone can send one, a movie of 912 seconds was named after a scene of 1980 with another
   cast. The phash alone does no longer do if the runtime of the entry is clearly another one (more than a minute and 10%) and
   its title is not in the file name.

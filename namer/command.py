@@ -256,6 +256,9 @@ DURATION_TOLERANCE_SECONDS = 2.0
 # Bits of 64 between the phashes of two movies from which on they are no copies: unrelated ones differ in some 32
 OTHER_PICTURES = 16
 
+# A copy of the same codec and resolution is better if it is larger by more than this
+LARGER = 1.1
+
 
 def better_movie(current: Tuple[float, int, int], selected: Tuple[float, int, int]) -> bool:
     """
@@ -310,7 +313,33 @@ def selected_best_movie(movies: List[str], config: NamerConfig) -> Optional[Path
         if better_movie(current_values, selected_values):
             selected, selected_values = current, current_values
 
-    return selected
+    as_long = [movie for movie, values in copies if abs(values[0] - selected_values[0]) <= DURATION_TOLERANCE_SECONDS]
+    return _larger_of_the_same_kind(selected, as_long, config)
+
+
+def _larger_of_the_same_kind(selected: Path, copies: List[Path], config: NamerConfig) -> Path:
+    """
+    Same codec, resolution and runtime: the clearly larger copy has the better pictures. Tags and posters make some
+    difference in size too, then the selected one stays.
+    """
+
+    def kind(movie: Path) -> Optional[Tuple[str, int, int]]:
+        probe = config.ffmpeg.ffprobe(movie)
+        stream = probe.get_default_video_stream() if probe else None
+        return (stream.codec_name.lower(), stream.width or 0, stream.height or 0) if stream else None
+
+    wanted = kind(selected)
+    same = [movie for movie in copies if wanted and kind(movie) == wanted]
+    if len(same) < 2:
+        return selected
+
+    largest = max(same, key=lambda movie: movie.stat().st_size)
+    size, largest_size = selected.stat().st_size, largest.stat().st_size
+    if largest_size <= size * LARGER:
+        return selected
+
+    logger.info('Of two copies of the same kind the larger one is kept, {} instead of {} MB: {}', largest_size // 1_000_000, size // 1_000_000, largest)
+    return largest
 
 
 def _other_pictures(movie: str, phash: Optional[PerceptualHash], config: NamerConfig) -> bool:
