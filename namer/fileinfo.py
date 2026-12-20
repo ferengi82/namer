@@ -183,18 +183,28 @@ def _find_date(stem: str) -> Tuple[Optional[str], str, str]:
     return None, stem, ''
 
 
-def _parse_around_date(regex: Pattern[str], match: Optional[Match[str]], path: PurePath) -> Tuple[Optional[Match[str]], Optional[str], Optional[str]]:
+# What says nothing about the scene, besides what re_cleanup removes
+_TECHNICAL = set('sd hd fhd uhd hevc avc av1 h264 h265 x264 x265 aac ac3 mp4 mkv avi wmv web webdl webrip dvdrip vr vr180'.split())
+
+
+def _is_title(name: Optional[str], namer_config: NamerConfig) -> bool:
+    words = re.findall(r'[^\W_]+', name_cleaner(name or '', namer_config.re_cleanup).lower())
+    return any(word not in _TECHNICAL for word in words)
+
+
+def _parse_around_date(regex: Pattern[str], match: Optional[Match[str]], path: PurePath, namer_config: NamerConfig) -> Tuple[Optional[Match[str]], Optional[str], Optional[str]]:
     """
     The pattern expects the date between site and title. Where it is elsewhere, the name is parsed without it.
     Returns the match, the date, and the title if the date is in front (then no site is known).
     """
     groups = match.groupdict() if match else {}
     if groups.get('year'):
-        # date at the end: all before it was taken for the site. Up to three words may well be one.
+        # date at the end, or followed by '720x540.SD' only: all before it was taken for the site. Up to three words may
+        # well be one.
         site = groups.get('site') or ''
-        if not groups.get('name') and (' - ' in site or len(re.findall(r'[^\W_]+', site)) > 3):
+        if not _is_title(groups.get('name'), namer_config) and (' - ' in site or len(re.findall(r'[^\W_]+', site)) > 3):
             inner = _match_name(regex, site + path.suffix)
-            if inner and inner.groupdict().get('name'):
+            if inner and _is_title(inner.groupdict().get('name'), namer_config):
                 return inner, _to_date(groups['year'], groups['month'], groups['day']), None
 
         return match, None, None
@@ -222,7 +232,7 @@ def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     file_name_parts.extension = path.suffix[1:]
     file_name_parts.source_file_name = filename
     file_name_parts.source_file_stem = path.stem
-    match, found_date, title = _parse_around_date(regex, _match_name(regex, filename), path)
+    match, found_date, title = _parse_around_date(regex, _match_name(regex, filename), path, namer_config)
     if title is not None:
         file_name_parts.date = found_date
         file_name_parts.name = name_cleaner(title, namer_config.re_cleanup) or None

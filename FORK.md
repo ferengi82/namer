@@ -180,7 +180,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   webm, asf, vob) stayed in the watch dir without a word. The log now says so, once per extension. Beside a single mp4
   they were not counted as movies of a pack, and deleted with `del_other_files`.
 - **Dates anywhere in the name:** a date in front (`2020.01.18 - Title`), at the end, in brackets or with the day first
-  (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020").
+  (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020"). The same for a date
+  followed by technical details only (`Site.Title.2009.10.04.720x540.SD`): all before it was taken for the site.
 - **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
   the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
   site, date and title in the file name are those of another match.

@@ -29,6 +29,12 @@ class DateAnywhere(unittest.TestCase):
         self.check('Site.Jane.Doe.Some.Title.2017-01-05.mp4', 'Site', '2017-01-05', 'Jane Doe Some Title')
         self.check('Site-Jane.Doe..23.05.2026.mp4', 'Site', '2026-05-23', 'Jane Doe')
 
+    def test_followed_by_technical_details_only(self):
+        self.check('Site.Jane.Doe.Some.Title.2009.10.04.720x540.SD.540p.mp4', 'Site', '2009-10-04', 'Jane Doe Some Title')
+        self.check('Site - Some Title 2022-05-27 7680x3840 8K.mp4', 'Site', '2022-05-27', 'Some Title')
+        # nothing but the site before the date: there is no title to be found
+        self.check('Site.2022.05.27.720x540.SD.mp4', 'Site', '2022-05-27', 'SD')
+
     def test_in_brackets(self):
         self.check('Site - Some Title (2023-04-15).mp4', 'Site', '2023-04-15', 'Some Title')
         self.check('Site - Some Title [07.10.2015].mp4', 'Site', '2015-10-07', 'Some Title')
