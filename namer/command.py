@@ -308,6 +308,31 @@ def selected_best_movie(movies: List[str], config: NamerConfig) -> Optional[Path
     return selected
 
 
+def _copies_of(new: str, movies: List[str], config: NamerConfig) -> List[str]:
+    """
+    The movies of the same name that are copies of the new one (itself included), told by the runtime. The others are
+    other scenes: ThePornDB has many that share site, date and title (the parts of a movie). The longest one was kept,
+    all others deleted as if they were cut off. The same for those that cannot be read: nothing is known about them.
+    """
+
+    def runtime(movie: str) -> float:
+        return extract_relevant_attributes(config.ffmpeg.ffprobe(Path(movie)), config)[0]
+
+    if len(movies) < 2:
+        return movies
+
+    wanted = runtime(new)
+    copies = []
+    for movie in movies:
+        seconds = wanted if movie == new else runtime(movie)
+        if movie == new or (wanted and seconds and abs(seconds - wanted) <= DURATION_TOLERANCE_SECONDS):
+            copies.append(movie)
+        else:
+            logger.info('Kept beside {}, not a copy of it: {:.0f} and {:.0f} seconds: {}', new, wanted, seconds, movie)
+
+    return copies
+
+
 def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> Command:
     """
     Moves a file or directory to its final location after verifying there is no collision.
@@ -354,13 +379,12 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
     kept_existing = False
 
     # Now that all files are in place we'll see if we intend to minimize duplicates
-    if not command.config.preserve_duplicates and movies:
-        # Now set to the final name location since -- will grab the metadata requested
-        # incase it has been updated.
-        relative_path = Path(new_metadata.new_file_name(name_template, command.config, '(0)'))
+    if not command.config.preserve_duplicates:
+        movies = _copies_of(str(movie_name), movies, command.config)
 
-        # no move best match to primary movie location.
-        final_location = (target_dir / relative_path).resolve()
+    if not command.config.preserve_duplicates and len(movies) > 1:
+        # the best one gets the first name any of the copies has
+        final_location = Path(movies[0])
         selected_movie = selected_best_movie(movies, command.config)
         if selected_movie:
             movies.remove(str(selected_movie))

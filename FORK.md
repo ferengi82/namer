@@ -44,6 +44,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   first, so a 1080p copy a few milliseconds longer beat a 2160p one, which was then deleted; mkv/webm copies had no
   duration at all and always lost. Durations within 2 s now count as equal (resolution, then codec decide), and the
   container's duration stands in for a missing stream duration.
+- **Other scenes of the same name were deleted:** scenes at ThePornDB may share site, date and title (the parts of a
+  movie; 726 such names with different runtimes among 64,000 scenes looked at). With `preserve_duplicates = False` only
+  the longest was kept, the others were deleted as if cut off. Now only movies of the same runtime (2 s) are duplicates.
 - **Cast in the mp4 tags:** names, studio and url went unescaped into the iTunMOVI plist; an `&` (`Tom & Jerry`, any
   url with a query) made it invalid and players showed no cast.
 - **Clean stop on SIGTERM:** upstream ignored SIGTERM, so `docker stop` killed namer after its grace period whatever it

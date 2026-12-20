@@ -132,9 +132,8 @@ class NamerConfig:
     preserve_duplicates: bool = True
     """
     should duplicate videos be preserved.
-    If false, duplicates will be verified with a perceptual hash, then compared via ffprobe.
-    * First any movie under two minutes is ignored and presumed to be a sample,
-    * then the highest resolution video is selected
+    If false, movies of the same name and the same runtime (2 seconds) are compared via ffprobe, others are all kept:
+    * first the highest resolution video is selected
     * then the best encoding mechanism H245, or HEVC.
     You can set min file size to 0 if you have set
     """
