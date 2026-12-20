@@ -193,19 +193,28 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             wait.until(expected_conditions.element_to_be_clickable((By.CSS_SELECTOR, '#filesResult .play'))).click()
             wait.until(expected_conditions.visibility_of_element_located((By.ID, 'videoPlayerSeek')))
             self.assertTrue(browser.find_element(By.ID, 'videoPlayerSeekTime').text.endswith('/ 00:01:00'))
+            # it starts by itself and without sound. Switched on, the sound stays on for this video, also after seeking
+            video = browser.find_element(By.ID, 'videoPlayerEl')
+            wait.until(lambda driver: driver.execute_script('return !arguments[0].paused && arguments[0].currentTime > 0', video))
+            self.assertTrue(browser.execute_script('const muted = arguments[0].muted; arguments[0].muted = false; return muted', video))
             browser.execute_script("""
                 const bar = document.getElementById('videoPlayerSeekBar')
                 bar.value = 30
                 bar.dispatchEvent(new Event('input'))
                 bar.dispatchEvent(new Event('change'))
             """)
-            video = browser.find_element(By.ID, 'videoPlayerEl')
             self.assertIn('&t=30', video.get_attribute('src'))
             # it plays on from there, and the bar counts from there
             wait.until(lambda driver: driver.execute_script('return arguments[0].readyState >= 2 && arguments[0].currentTime > 0.5', video))
             self.assertRegex(browser.find_element(By.ID, 'videoPlayerSeekTime').text, r'^00:00:3\d / 00:01:00$')
+            self.assertFalse(browser.execute_script('return arguments[0].muted', video))
             browser.find_element(By.ID, 'videoPlayerClose').click()
             self.assertFalse(browser.find_element(By.ID, 'videoPlayerSeek').is_displayed())
+            self.assertTrue(browser.execute_script('return arguments[0].paused', video))
+            # the next one is without sound again
+            browser.find_element(By.CSS_SELECTOR, '#filesResult .play').click()
+            wait.until(lambda driver: driver.execute_script('return !arguments[0].paused && arguments[0].currentTime > 0', video))
+            self.assertTrue(browser.execute_script('return arguments[0].muted', video))
 
     def test_player_shows_hevc_in_every_browser(self):
         """

@@ -159,8 +159,10 @@ function openVideoPlayer (file, name) {
   }
   const lacking = lackingCodecs(videoEl)
   const url = `./api/v1/stream?file=${encodeURIComponent(file)}${lacking.length ? `&reencode=${lacking.join(',')}` : ''}`
+  videoEl.muted = true // each video starts without sound, the browser's controls switch it on
   videoEl.src = url
   videoEl.load()
+  videoEl.play().catch(function () {}) // closed again or another one opened, errors are shown by onerror
   setupPlayerSeek(videoEl, url)
 }
 

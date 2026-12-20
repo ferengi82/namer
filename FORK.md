@@ -267,6 +267,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   escapes rejected; only `target_extensions`).
 - **Seeking in converted videos** (mkv, avi, wmv ...): the browser cannot seek in what ffmpeg converts on the fly, so
   the player shows its own position bar for them and restarts the stream at the chosen second.
+- **The player starts at once** when play is clicked, without sound. The browser's controls switch the sound on.
 - **Floating player window:** a draggable, resizable window instead of a Bootstrap modal, so the log and search-result
   windows stay open while a video plays; position and size are remembered.
 - **Durations** in the failed list, on result cards and in the log details (`HH:MM:SS`, from the log, ffprobe as

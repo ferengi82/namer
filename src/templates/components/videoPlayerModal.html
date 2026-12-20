@@ -7,7 +7,7 @@
         <button id="videoPlayerClose" type="button" class="btn-close" aria-label="Close"></button>
     </div>
     <div class="card-body p-0 d-flex flex-column">
-        <video id="videoPlayerEl" controls preload="metadata" class="w-100 flex-grow-1 bg-black"></video>
+        <video id="videoPlayerEl" controls muted playsinline preload="metadata" class="w-100 flex-grow-1 bg-black"></video>
         {# Only for videos converted while they play: the browser can not seek in those itself #}
         <div id="videoPlayerSeek" class="d-none d-flex flex-shrink-0 align-items-center gap-2 px-2 py-1">
             <input id="videoPlayerSeekBar" type="range" class="form-range flex-grow-1" min="0" step="1" value="0" aria-label="Position">
