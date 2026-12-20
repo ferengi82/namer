@@ -31,6 +31,18 @@ class QueueOrderTest(unittest.TestCase):
         order = [queue.get() for _ in range(6)]
         self.assertEqual([command and command.input_file.name for command in order], ['new 1', 'new 2', 'old 1', 'old 2', 'old 3', None])
 
+    def test_retried_movies_by_name(self):
+        """
+        Movies of one site are searched alike: one after the other, the answers are still in the cache.
+        """
+        queue = CommandQueue()
+        for command in (_command('siteB 2', True), _command('SiteA 1', True), _command('z new'), _command('SiteB 1', True), _command('a new'), _command('siteA 2', True)):
+            queue.put(command)
+        queue.put(None)
+        queue.put(_command('SiteA 3', True))
+        order = [queue.get() for _ in range(8)]
+        self.assertEqual([command and command.input_file.name for command in order], ['z new', 'a new', 'SiteA 1', 'siteA 2', 'SiteA 3', 'SiteB 1', 'siteB 2', None])
+
     def test_a_queued_movie_is_not_queued_again(self):
         """
         And the paths of those already waiting are not looked up for each new one: with 9,700 of them that took 40 minutes.
