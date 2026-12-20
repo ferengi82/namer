@@ -8,12 +8,16 @@ import unittest
 from pathlib import Path
 from queue import Queue
 from threading import Lock
+from typing import Optional
 from unittest import mock
+from urllib.parse import unquote
 
+import orjson
 from loguru import logger
 
 from namer import configuration_utils
 from namer.command import make_command
+from namer.ffmpeg import _parse_ffprobe_output
 from namer.web import actions
 from namer.web.actions import SearchType
 from test import utils
@@ -173,6 +177,47 @@ class WebActionsTest(unittest.TestCase):
             result = actions.get_phash_results('broken.mp4', SearchType.ANY, self.config)
         request.assert_not_called()
         self.assertEqual(result, {'file': 'broken.mp4', 'files': []})
+
+    def search(self, query: str, file: Optional[str] = 'SZ2333_Claudia_Mac_4K.mp4'):
+        """Returns what ThePornDB was asked for, and the results"""
+        scene = {'id': '7', '_id': '7', 'title': 'Claudia Mac', 'type': 'Scene', 'slug': 'a', 'description': '', 'date': '2019-03-21', 'duration': 2498, 'url': '', 'site': {'name': 'Site', 'parent_id': None, 'network_id': None}, 'performers': [], 'hashes': []}
+        asked = []
+
+        def answer(url, *_, **__):
+            asked.append(unquote(url).partition('?parse=')[2].partition('&')[0])
+            return orjson.dumps({'data': [scene]}).decode()
+
+        stream = {'index': 0, 'codec_type': 'video', 'codec_name': 'h264', 'height': 2160, 'disposition': {'default': 1, 'attached_pic': 0}}
+        probe = _parse_ffprobe_output({'streams': [stream], 'format': {'duration': '2501.9'}})
+        with mock.patch.object(actions, '__request_response_json_object', side_effect=answer), mock.patch.object(type(self.config.ffmpeg), 'ffprobe', return_value=probe):
+            found = actions.get_search_results(query, SearchType.SCENES, file, self.config)
+        self.assertEqual(len(asked), 1)
+        return asked[0], found['files']
+
+    def test_search_shows_the_runtime_of_the_file(self):
+        self.failed_movie('SZ2333_Claudia_Mac_4K.mp4')
+        _, files = self.search('SZ2333_Claudia_Mac')
+        self.assertEqual([(file['local_duration'], file['looked_up']['duration']) for file in files], [(2501, 2498)])
+        # gone in the meantime, not known, or not one of the failed files
+        (self.root / 'other.mp4').write_bytes(b'x')
+        for file in ('gone.mp4', None, '', '../other.mp4'):
+            with self.subTest(file):
+                _, files = self.search('SZ2333_Claudia_Mac', file)
+                self.assertEqual([file['local_duration'] for file in files], [None])
+
+    def test_search_leaves_out_the_resolution(self):
+        for query, expected in {
+            'SZ2333_Claudia_Mac_4K': 'SZ2333_Claudia_Mac',
+            'Claudia Mac 4k': 'Claudia Mac',
+            'Claudia.Mac.2160p.Anal': 'Claudia.Mac.Anal',
+            'Claudia Mac (4K)': 'Claudia Mac',
+            '4K - Claudia Mac [1080p]': 'Claudia Mac',
+            'Claudia Mac': 'Claudia Mac',
+            'Site - 2020-01-01 - 24K Gold, Part 4 (2)': 'Site - 2020-01-01 - 24K Gold, Part 4 (2)',
+            '4K': '4K',
+        }.items():
+            with self.subTest(query):
+                self.assertEqual(self.search(query)[0], expected)
 
 
 if __name__ == '__main__':

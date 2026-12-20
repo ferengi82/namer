@@ -5,6 +5,7 @@ Helper functions to tie in to namer's functionality.
 import gzip
 import math
 import os
+import re
 import shutil
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
@@ -166,7 +167,7 @@ def command_to_file_info(command: Command, config: NamerConfig, failed_root: Opt
     return res
 
 
-def metadataapi_responses_to_webui_response(responses: Dict, config: NamerConfig, file: str, phash: Optional[PerceptualHash] = None) -> List:
+def metadataapi_responses_to_webui_response(responses: Dict, config: NamerConfig, file: str, phash: Optional[PerceptualHash] = None, duration: Optional[int] = None) -> List:
     file = Path(file)
     file_name = file.stem
     if not file.suffix and config.target_extensions:
@@ -186,7 +187,7 @@ def metadataapi_responses_to_webui_response(responses: Dict, config: NamerConfig
         scene.update(
             {
                 'name_parts': scene_data.original_parsed_filename,
-                'local_duration': phash.duration if phash else None,
+                'local_duration': phash.duration if phash else duration,
                 'looked_up': {
                     'uuid': scene_data.uuid,
                     'type': scene_data.type.value,
@@ -205,11 +206,29 @@ def metadataapi_responses_to_webui_response(responses: Dict, config: NamerConfig
     return files
 
 
+# With the characters before it: '_4K', ' (4K)', '.2160p'. The search for names takes it for a word of the title
+_RESOLUTION = re.compile(r'(?:^|[\s._\-(\[]+)(?:[1-9]k|[0-9]{3,4}p)(?![^\W_])[)\]]*', re.IGNORECASE)
+
+
+def _without_resolution(query: str) -> str:
+    return _RESOLUTION.sub('', query).strip(' ._-') or query
+
+
+def _duration_of_failed(file: Optional[str], config: NamerConfig) -> Optional[int]:
+    movie = (config.failed_dir / file).resolve() if file else None
+    if not movie or not is_relative_to(movie, config.failed_dir.resolve()) or not movie.is_file():
+        return None
+
+    stat = movie.stat()
+    return movie_duration(movie, stat.st_size, stat.st_mtime, config) or None
+
+
 def get_search_results(query: str, search_type: SearchType, file: str, config: NamerConfig, page: int = 1) -> Dict:
     """
     Search results for user selection.
     """
 
+    query = _without_resolution(query)
     responses = {}
     if search_type == SearchType.ANY or search_type == SearchType.SCENES:
         url = __build_url(config, name=query, page=page, scene_type=SceneType.SCENE)
@@ -223,7 +242,7 @@ def get_search_results(query: str, search_type: SearchType, file: str, config: N
         url = __build_url(config, name=query, page=page, scene_type=SceneType.JAV)
         responses[url] = __request_response_json_object(url, config)
 
-    files = metadataapi_responses_to_webui_response(responses, config, query)
+    files = metadataapi_responses_to_webui_response(responses, config, query, duration=_duration_of_failed(file, config))
 
     res = {
         'file': file,
