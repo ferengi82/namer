@@ -33,6 +33,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 
 ## Stability and data safety
 
+- A performer or tag without a name at ThePornDB no longer stops the naming of a movie that was found.
 - **Rights and owner** (`update_permissions_ownership`) are set for what namer moves and creates, and for nothing else. A
   movie that came in a folder set them for every file of its studio in the library, up to 1.8 s each time, and a new
   studio folder created for a single file got none: it stayed with the user namer runs as.

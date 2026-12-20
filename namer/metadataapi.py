@@ -415,7 +415,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
             continue
 
         performer_name = json_performer['name']
-        if 'parent' in json_performer and json_performer['parent'] and 'name' in json_performer['parent']:
+        if 'parent' in json_performer and json_performer['parent'] and json_performer['parent'].get('name'):
             performer_name = json_performer['parent']['name']
             performer_disambiguation = json_performer['parent']['disambiguation'] if 'disambiguation' in json_performer['parent'] else None
             if config.use_disambiguation and performer_disambiguation:
@@ -445,7 +445,7 @@ def __json_to_fileinfo(data: dict, url: str, json_response: str, name_parts: Opt
     tags = []
     if 'tags' in data:
         for tag in data['tags'] or []:
-            if tag['name'] not in tags:
+            if tag['name'] and tag['name'] not in tags:
                 tags.append(tag['name'])
 
     file_info.tags = tags

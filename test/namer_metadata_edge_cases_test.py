@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import mock
 
+import orjson
 from loguru import logger
 from PIL import Image
 
@@ -181,6 +182,23 @@ class MatchLogTest(unittest.TestCase):
             self.assertIn('Match was 1290.00 for Title', ''.join(lines))
         finally:
             logger.remove(handler)
+
+
+class NamelessTest(unittest.TestCase):
+    def test_performers_and_tags_without_a_name(self):
+        """
+        The scene was found, and then the movie could not be named.
+        """
+        config = sample_config()
+        data = orjson.loads((Path(__file__).parent / 'ea.json').read_bytes())['data'][0]
+        performer = data['performers'][0]
+        performer['parent'] = {**(performer.get('parent') or {}), 'name': None}
+        data['tags'] = [{'name': None}, {'name': 'VR'}]
+        name_parts = parse_file_name('Site.22.01.01.Title.mp4', config)
+        scene = getattr(metadataapi, '__json_to_fileinfo')(data, 'https://api/scenes?parse=x', '', name_parts, config)
+        self.assertEqual(scene.performers[0].name, performer['name'])
+        self.assertEqual(scene.tags, ['VR'])
+        self.assertIn(performer['name'], scene.new_file_name('{name} - {all_performers}.{ext}', config))
 
 
 if __name__ == '__main__':
