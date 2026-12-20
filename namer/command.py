@@ -224,14 +224,14 @@ def _set_perms(target: Path, config: NamerConfig):
         target.chmod(file_perm)
 
 
-def set_permissions(file: Optional[Path], config: NamerConfig):
+def set_permissions(file: Optional[Path], config: NamerConfig, recursive: bool = True):
     """
     Given a file or dir, set permissions from NamerConfig.set_file_permissions,
-    NamerConfig.set_dir_permissions, and uid/gid if set for the current process recursively.
+    NamerConfig.set_dir_permissions, and uid/gid if set for the current process, recursively if asked.
     """
     if system() != 'Windows' and file and file.exists() and config.update_permissions_ownership:
         _set_perms(file, config)
-        if file.is_dir():
+        if recursive and file.is_dir():
             for target in file.rglob('**/*'):
                 _set_perms(target, config)
 
@@ -371,6 +371,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
             break
 
     # Create the new dir if needed and move the movie file to it.
+    new_dirs = [directory for directory in movie_name.parents if not directory.exists()]
     movie_name.parent.mkdir(exist_ok=True, parents=True)
     move_file(command.target_movie_file, movie_name)
     new_location = movie_name
@@ -407,6 +408,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
     if relative_path.parts:
         containing_dir = target_dir / relative_path.parent
 
+    moved_files: List[Path] = []
     # we want to retain files if asked and if a directory will exist.
     if command.target_directory and not command.config.del_other_files and containing_dir:
         containing_dir.mkdir(parents=True, exist_ok=True)
@@ -421,12 +423,17 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
             dest_file = containing_dir / file.name
             if file != command.target_movie_file and not (dest_file.exists() and dest_file.samefile(file)):
                 # several scenes may share the directory: a cover.jpg must not replace the one of another scene
-                move_file(file, free_path(dest_file))
+                dest_file = free_path(dest_file)
+                move_file(file, dest_file)
+                moved_files.append(dest_file)
 
-    if command.target_directory and containing_dir:
-        set_permissions(containing_dir, command.config)
-    else:
-        set_permissions(movie_name, command.config)
+    # Only for what came in and what was created for it: the directory may hold all movies of a studio
+    if containing_dir and containing_dir.resolve() != target_dir.resolve():
+        new_dirs.append(containing_dir)
+    for directory in new_dirs:
+        set_permissions(directory, command.config, recursive=False)
+    for file in (movie_name, *moved_files):
+        set_permissions(file, command.config)
 
     output = Command()
     output.kept_existing = kept_existing

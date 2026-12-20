@@ -33,6 +33,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 
 ## Stability and data safety
 
+- **Rights and owner** (`update_permissions_ownership`) are set for what namer moves and creates, and for nothing else. A
+  movie that came in a folder set them for every file of its studio in the library, up to 1.8 s each time, and a new
+  studio folder created for a single file got none: it stayed with the user namer runs as.
 - **Directories with several movies are never processed.** namer treats a folder as one scene, keeps the largest video
   and deletes the folder; with `del_other_files` every other video in it is gone (real packs lost hundreds of files this
   way). Such a folder stays in the watch dir, is not retried, and goes whole to the failed dir if found while

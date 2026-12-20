@@ -234,8 +234,8 @@ def process_file(command: Command) -> Optional[Command]:
                     command.target_movie_file,
                 )
 
-        target_dir = command.target_directory if command.target_directory is not None else command.target_movie_file.parent
-        set_permissions(target_dir, command.config)
+        # not for all that is beside a single file, renamed in place it may be in a library
+        set_permissions(command.target_directory if command.target_directory is not None else command.target_movie_file, command.config)
         if new_metadata is not None:
             if command.config.manual_mode and command.is_auto:
                 failed = move_command_files(command, command.config.failed_dir)
