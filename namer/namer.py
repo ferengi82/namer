@@ -263,6 +263,12 @@ def process_file(command: Command) -> Optional[Command]:
                         scene_hash = SceneHash(phash.oshash, HashType.OSHASH, phash.duration)
                         share_hash(new_metadata, scene_hash, command.config)
 
+                if not phash:
+                    # assigned by hand: it tells whether a movie of the same name is a copy
+                    phash = phash_in_database(command.target_movie_file, command.config)
+                    if phash and command.parsed_file:
+                        command.parsed_file.hashes = phash
+
                 log_file = command.config.failed_dir / (command.input_file.stem + '_namer.json.gz')
                 if log_file.is_file():
                     log_file.unlink()
@@ -278,6 +284,7 @@ def process_file(command: Command) -> Optional[Command]:
                     return target
 
                 tag_in_place(target.target_movie_file, command.config, new_metadata, ffprobe_results)
+                remember_phash(target.target_movie_file, phash, command.config)
                 add_extra_artifacts(target.target_movie_file, new_metadata, search_results, phash, command.config)
                 send_webhook_notification(target.target_movie_file, command.config)
                 logger.success('Done processing file: {}, moved to {}', command.target_movie_file, target.target_movie_file)
@@ -421,6 +428,35 @@ def find_known_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash
 
     logger.info(f'Phash is known from an earlier copy of file "{file}"')
     return return_perceptual_hash(found.duration, found.phash, oshash)
+
+
+def phash_in_database(file: Path, config: NamerConfig) -> Optional[PerceptualHash]:
+    """
+    The phash of this file or of an earlier copy, without taking any screenshots.
+    """
+    if not config.use_database:
+        return None
+
+    found = search_file_in_database(file)
+    if found and found.phash:
+        return return_perceptual_hash(found.duration, found.phash, found.oshash)
+
+    return find_known_phash(file, config)
+
+
+def remember_phash(file: Path, phash: Optional[PerceptualHash], config: NamerConfig):
+    """
+    The tags have changed size and content of the finished movie, but not its pictures. Without this its phash was taken
+    again (a minute for 8k) when the next copy of the movie arrived.
+    """
+    if not phash or not config.use_database:
+        return
+
+    try:
+        if not search_file_in_database(file):
+            write_file_to_database(file, return_perceptual_hash(phash.duration, phash.phash, config.vph_alt.get_oshash(file)))
+    except Exception as error:  # the movie is finished
+        logger.warning('Could not store the phash of {}: {}', file, error)
 
 
 def calculate_phash(file: Path, config: NamerConfig) -> Optional[PerceptualHash]:

@@ -52,7 +52,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Other scenes of the same name were deleted:** scenes at ThePornDB may share site, date and title (the parts of a
   movie; 726 such names with different runtimes among 64,000 scenes looked at). With `preserve_duplicates = False` only
   the longest was kept, the others were deleted as if cut off. Now only movies of the same runtime (2 s) are duplicates.
-  Before one is deleted their phashes are compared as well: two parts of a movie may have the same runtime.
+  Before one is deleted their phashes are compared as well: two parts of a movie may have the same runtime. The phash of
+  a finished movie is stored for that, so no screenshots are needed; for one assigned by hand it comes from the database.
 - **Cast in the mp4 tags:** names, studio and url went unescaped into the iTunMOVI plist; an `&` (`Tom & Jerry`, any
   url with a query) made it invalid and players showed no cast.
 - **Clean stop on SIGTERM:** upstream ignored SIGTERM, so `docker stop` killed namer after its grace period whatever it
