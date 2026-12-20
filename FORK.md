@@ -205,7 +205,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   cast. The phash alone does no longer do if the runtime of the entry is clearly another one (more than a minute and 10%) and
   its title is not in the file name.
 - **Preferred studios** (`preferred_studios`, the most important one first; default: The Ass Factory, Jules Jordan, Manuel
-  Ferrara): of a scene that ThePornDB has at several studios (same title, exact phash or same date and runtime) the entry of
+  Ferrara, Analized, DTF Sluts, James Deen, Only Prince): of a scene that ThePornDB has at several studios (same title, exact phash or same date and runtime) the entry of
   the first studio in the list is chosen, whatever the file name and the runtime say. `none` switches it off.
 - **Scenes entered twice** by one studio (same title and date, exact phash or the same runtime) no longer block each other.
   Without a known runtime and phash they are left to the user: many are different parts of one movie.

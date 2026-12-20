@@ -103,7 +103,7 @@ class PreferredStudio(Choice):
         self.assertEqual(self.found(entry('jj', 'Jules Jordan', distance=4), entry('mf', 'Manuel Ferrara')), 'mf')
 
     def test_setting(self):
-        self.assertEqual([studio.replace(' ', '') for studio in default_config().preferred_studios], ['theassfactory', 'julesjordan', 'manuelferrara'])
+        self.assertEqual([studio.replace(' ', '') for studio in default_config().preferred_studios], ['theassfactory', 'julesjordan', 'manuelferrara', 'analized', 'dtfsluts', 'jamesdeen', 'onlyprince'])
         self.assertIn('preferred_studios', str(default_config()))
 
 
@@ -200,6 +200,17 @@ class AsTheFileNameSays(Choice):
             self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), name=self.NAME), 'pn', change)
             self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), other, name=self.NAME), 'pn', change)
         self.assertIsNone(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0}), name="Don't Tell Her I Like That #05.mp4"))
+
+
+class StudiosOfJamesDeen(Choice):
+    def test_order(self):
+        studios = default_config().preferred_studios
+        order = ['Analized', 'DTF Sluts', 'James Deen', 'Only Prince', 'Homemade Anal Whores']
+        for number, better in enumerate(order):
+            for worse in order[number + 1 :]:
+                with self.subTest(better=better, worse=worse):
+                    self.assertEqual(self.found(entry('better', better), entry('worse', worse), studios=studios), 'better')
+        self.assertEqual(self.found(entry('com', 'Analized.com'), entry('jd', 'James Deen'), studios=studios), 'com')
 
 
 class WrongPhashAtTheEntry(Choice):

@@ -28,9 +28,9 @@ NEARLY_EXACT = 8
 
 def _plain(text: Optional[str]) -> str:
     """
-    Only letters and digits, 'The Ass Factory' and 'assfactory' are the same studio.
+    Only letters and digits, 'The Ass Factory' and 'assfactory' are the same studio, 'Analized.com' and 'Analized' too.
     """
-    return re.sub(r'^the', '', re.sub(r'[\W_]+', '', text or '').casefold())
+    return re.sub(r'^the', '', re.sub(r'[\W_]+', '', re.sub(r'\.(?:com|net)$', '', (text or '').strip(), flags=re.IGNORECASE)).casefold())
 
 
 def _words(text: Optional[str]) -> Set[str]:
