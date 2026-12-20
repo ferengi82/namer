@@ -52,6 +52,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Other scenes of the same name were deleted:** scenes at ThePornDB may share site, date and title (the parts of a
   movie; 726 such names with different runtimes among 64,000 scenes looked at). With `preserve_duplicates = False` only
   the longest was kept, the others were deleted as if cut off. Now only movies of the same runtime (2 s) are duplicates.
+  Before one is deleted their phashes are compared as well: two parts of a movie may have the same runtime.
 - **Cast in the mp4 tags:** names, studio and url went unescaped into the iTunMOVI plist; an `&` (`Tom & Jerry`, any
   url with a query) made it invalid and players showed no cast.
 - **Clean stop on SIGTERM:** upstream ignored SIGTERM, so `docker stop` killed namer after its grace period whatever it
@@ -194,6 +195,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   rest described the release. Now only if it does.
 - **First names are no abbreviations:** 'Ana Foxxx - ...' was taken for the site AnalAngels. An abbreviation written like a
   name needs a date behind it.
+- **The whole file name decides:** when site, date, title and runtime of the file are those of exactly one entry, it is
+  chosen, also if the exact phash is at the entry of another site for the same scene (one of a preferred studio goes first).
+  If the phash belongs to another title, or to another number of a series, the movie is left to the user.
 - **Preferred studios** (`preferred_studios`, the most important one first; default: The Ass Factory, Jules Jordan, Manuel
   Ferrara): of a scene that ThePornDB has at several studios (same title, exact phash or same date and runtime) the entry of
   the first studio in the list is chosen, whatever the file name and the runtime say. `none` switches it off.

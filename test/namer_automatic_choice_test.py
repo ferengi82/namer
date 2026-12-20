@@ -155,5 +155,52 @@ class NearlyExact(Choice):
         self.assertEqual(len([url for url in asked if '/scenes/7' in url]), 1)
 
 
+class AsTheFileNameSays(Choice):
+    """Studio, date, title and runtime fit one entry, the exact phash is at another studio's entry of the same scene"""
+
+    NAME = "Peter North - 2015-09-15 - Don't Tell Her I Like That #05.mp4"
+    TITLE = "Don't Tell Her I Like That #05"
+    SAYS = {'title': TITLE, 'date': '2015-09-15', 'distance': None, 'name_match': 100.0, 'site_match': True, 'date_match': True}
+
+    def test_phash_at_another_studio(self):
+        named, other = entry('pn', 'Peter North', **self.SAYS), entry('fd', 'Fame Digital', title=self.TITLE + ', Scene #04', date='2015-08-17')
+        self.assertEqual(self.found(named, other, name=self.NAME), 'pn')
+        self.assertEqual(self.found(named, other, entry('np', 'North Pole', title=self.TITLE, date='2015-08-17'), name=self.NAME), 'pn')
+        self.assertEqual(self.found(named, other, entry('x', 'Elsewhere', title='Another One', duration=900), name=self.NAME), 'pn')
+
+    def test_other_parts_of_the_movie(self):
+        parts = [entry(str(number), 'Peter North', **{**self.SAYS, 'duration': 600 + 100 * number}) for number in range(3)]
+        self.assertEqual(self.found(entry('pn', 'Peter North', **self.SAYS), entry('fd', 'Fame Digital', title=self.TITLE), *parts, name=self.NAME), 'pn')
+
+    def test_parts_of_almost_the_same_runtime(self):
+        # '40 More Fucking MILFs' has parts of 421 and 422 seconds: two movies went to one of them
+        parts = [entry(str(number), 'Peter North', **{**self.SAYS, 'duration': duration}) for number, duration in enumerate((2497, 2498, 900))]
+        self.assertIsNone(self.found(*parts, name=self.NAME))
+        self.assertIsNone(self.found(*parts, entry('fd', 'Fame Digital', title=self.TITLE, date='2015-08-17'), name=self.NAME))
+
+    def test_more_words_in_the_file_name(self):
+        named = entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0})
+        self.assertEqual(self.found(named, name=self.NAME.replace('.mp4', ' Lolly Ink.mp4')), 'pn')
+        self.assertEqual(self.found(named, entry('2', 'Peter North', **{**self.SAYS, 'name_match': 90.0}), name=self.NAME.replace('.mp4', ' Lolly Ink.mp4')), '2')
+
+    def test_preferred_studio_goes_first(self):
+        named = entry('pn', 'Peter North', **self.SAYS)
+        self.assertEqual(self.found(named, entry('jj', 'Jules Jordan', title=self.TITLE, date='2015-08-17'), name=self.NAME), 'jj')
+        self.assertEqual(self.found(entry('jj', 'Jules Jordan', **self.SAYS), entry('mf', 'Manuel Ferrara', title=self.TITLE, date='2015-08-17'), name=self.NAME), 'jj')
+
+    def test_left_to_the_user(self):
+        named = entry('pn', 'Peter North', **self.SAYS)
+        for title in ('Another One', "Don't Tell Her I Like That #06"):
+            self.assertIsNone(self.found(named, entry('fd', 'Fame Digital', title=title), name=self.NAME), title)
+            self.assertIsNone(self.found(named, entry('fd', 'Fame Digital', title=title), entry('np', 'North Pole', title=self.TITLE, date='2015-08-17'), name=self.NAME), title)
+
+    def test_each_of_them_is_needed(self):
+        other = entry('fd', 'Fame Digital', title=self.TITLE, date='2015-08-17', duration=2400)
+        for change in ({'site_match': False}, {'date_match': False}, {'duration': 2300}, {'duration': None}, {'title': 'Quite Another Title'}):
+            self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), name=self.NAME), 'pn', change)
+            self.assertNotEqual(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0, **change}), other, name=self.NAME), 'pn', change)
+        self.assertIsNone(self.found(entry('pn', 'Peter North', **{**self.SAYS, 'name_match': 90.0}), name="Don't Tell Her I Like That #05.mp4"))
+
+
 if __name__ == '__main__':
     unittest.main()

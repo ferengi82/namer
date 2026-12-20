@@ -632,7 +632,7 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
     found = ComparisonResults(comparison_results, file_name_parts, namer_config.preferred_studios)
     best = found.get_match()
     if best and not best.is_match():
-        logger.info("Nearly exact phash (distance {}), the same runtime and title: '{} - {} - {}'", best.phash_distance, best.looked_up.site, best.looked_up.date, best.looked_up.name)
+        logger.info("Assigned without an exact match (phash distance {}), by title and runtime: '{} - {} - {}'", best.phash_distance, best.looked_up.site, best.looked_up.date, best.looked_up.name)
     elif not best and any(comparison_result.is_match() for comparison_result in comparison_results):
         best = comparison_results[0]
 

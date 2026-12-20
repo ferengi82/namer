@@ -37,6 +37,15 @@ def _words(text: Optional[str]) -> Set[str]:
     return set(re.findall(r'[^\W_]+', re.sub(r"['’`]", '', unidecode(text or '')).lower()))
 
 
+def _has_title(text: Optional[str], title: Optional[str]) -> bool:
+    """
+    Whether the words of the title are in the text: four of five, at least two, and all of its numbers.
+    """
+    words = _words(title)
+    missing = words - _words(text)
+    return len(words - missing) >= 2 and len(missing) <= len(words) / 5 and not any(re.search(r'\d', word) for word in missing)
+
+
 def _cut(text: str, size: int) -> str:
     data = text.encode('UTF-8')
     return text if len(data) <= size else data[:size].decode('UTF-8', errors='ignore').rstrip(' .-')
@@ -449,7 +458,7 @@ class ComparisonResults:
     def get_match(self) -> Optional[ComparisonResult]:
         matches = [result for result in self.results or [] if result.is_match()]
         if not matches:
-            return self.__nearly_exact()
+            return self.__as_the_file_name_says(self.results or []) or self.__nearly_exact()
 
         kept, fitting = self.__one_entry_per_scene(matches)
         dropped = {id(result) for result in matches} - {id(result) for result in kept}
@@ -522,10 +531,37 @@ class ComparisonResults:
         if len(kept) != 1 or not self.__fits(kept[0]):
             return None
 
-        title, file_name = _words(kept[0].looked_up.name), _words(self.fileinfo.source_file_stem)
-        missing = title - file_name
-        if len(title - missing) < 2 or len(missing) > len(title) / 5 or any(re.search(r'\d', word) for word in missing):
+        return kept[0] if _has_title(self.fileinfo.source_file_stem, kept[0].looked_up.name) else None
+
+    def __as_the_file_name_says(self, results: List[ComparisonResult]) -> Optional[ComparisonResult]:
+        """
+        Site, date, title and runtime of the file are those of one entry only. The phash may be at the entry of another site
+        for the same scene (one of a preferred studio is taken then), but not at a scene of another title.
+        """
+        info = self.fileinfo
+        if not info or not info.site or not info.date:
             return None
+
+        titled = [result for result in results if result.site_match and result.date_match and _has_title(info.source_file_stem, result.looked_up.name)]
+        named = [result for result in titled if self.__fits(result)]
+        kept = named
+        if len(named) == len(titled) or all(result.is_phash_match() for result in named):
+            # otherwise there are several parts, two of them may well have the same runtime
+            kept, _ = self.__one_entry_per_scene(named)
+        if len(kept) != 1:
+            return None
+
+        distance = 0 if any(result.is_match() for result in results) else NEARLY_EXACT
+        others = [result for result in results if result.is_phash_match(distance) and all(result is not entry for entry in named)]
+        same = [result for result in others if _has_title(result.looked_up.name, kept[0].looked_up.name)]
+        if any(self.__fits(result) for result in others if all(result is not entry for entry in same)) or (others and not same):
+            return None
+
+        studios = [_plain(studio) for studio in self.preferred_studios]
+        for studio in studios:
+            preferred = [result for result in kept + same if _plain(result.looked_up.site) == studio]
+            if preferred:
+                return preferred[0] if len(preferred) == 1 else None
 
         return kept[0]
 
@@ -545,7 +581,7 @@ class ComparisonResults:
                         match = None
 
         matches = [result for result in results if result.is_match()]
-        return match or self.__same_scene_on_several_sites(matches) or self.__named_by_the_file(matches) or self.__of_the_same_runtime(matches, fitting)
+        return match or self.__same_scene_on_several_sites(matches) or self.__named_by_the_file(matches) or self.__of_the_same_runtime(matches, fitting) or self.__as_the_file_name_says(results)
 
     @staticmethod
     def __same_scene_on_several_sites(matches: List[ComparisonResult]) -> Optional[ComparisonResult]:

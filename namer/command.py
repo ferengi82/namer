@@ -24,6 +24,7 @@ from namer.configuration_utils import default_config
 from namer.ffmpeg import FFProbeResults, part_of
 from namer.fileinfo import FileInfo, parse_file_name
 from namer.unfinished import writing
+from namer.videophash import PerceptualHash
 
 # what rsync writes to until a file is complete: '.movie.mp4.a1B2c3'
 RSYNC_PART = re.compile(r'\.(.+)\.[A-Za-z0-9]{6}')
@@ -252,6 +253,9 @@ def extract_relevant_attributes(ffprobe_results: Optional[FFProbeResults], confi
 # Two encodes of one scene differ in duration by fractions of a second: within this, resolution and codec decide
 DURATION_TOLERANCE_SECONDS = 2.0
 
+# Bits of 64 between the phashes of two movies from which on they are no copies: unrelated ones differ in some 32
+OTHER_PICTURES = 16
+
 
 def better_movie(current: Tuple[float, int, int], selected: Tuple[float, int, int]) -> bool:
     """
@@ -309,9 +313,23 @@ def selected_best_movie(movies: List[str], config: NamerConfig) -> Optional[Path
     return selected
 
 
-def _copies_of(new: str, movies: List[str], config: NamerConfig) -> List[str]:
+def _other_pictures(movie: str, phash: Optional[PerceptualHash], config: NamerConfig) -> bool:
     """
-    The movies of the same name that are copies of the new one (itself included), told by the runtime. The others are
+    Whether the movie shows something else than the phash, two encodes of a scene differ by some bits of 64 only.
+    """
+    if not phash:
+        return False
+
+    from namer.namer import calculate_phash  # it imports this module
+
+    other = calculate_phash(Path(movie), config)
+    return bool(other and other.phash - phash.phash > OTHER_PICTURES)
+
+
+def _copies_of(new: str, movies: List[str], config: NamerConfig, phash: Optional[PerceptualHash] = None) -> List[str]:
+    """
+    The movies of the same name that are copies of the new one (itself included), told by the runtime and, as the others
+    get deleted, by the phash of the new one if it is known. The others are
     other scenes: ThePornDB has many that share site, date and title (the parts of a movie). The longest one was kept,
     all others deleted as if they were cut off. The same for those that cannot be read: nothing is known about them.
     """
@@ -327,7 +345,10 @@ def _copies_of(new: str, movies: List[str], config: NamerConfig) -> List[str]:
     for movie in movies:
         seconds = wanted if movie == new else runtime(movie)
         if movie == new or (wanted and seconds and abs(seconds - wanted) <= DURATION_TOLERANCE_SECONDS):
-            copies.append(movie)
+            if movie != new and _other_pictures(movie, phash, config):
+                logger.info('Kept beside {}, not a copy of it: other pictures: {}', new, movie)
+            else:
+                copies.append(movie)
         else:
             logger.info('Kept beside {}, not a copy of it: {:.0f} and {:.0f} seconds: {}', new, wanted, seconds, movie)
 
@@ -382,7 +403,7 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
 
     # Now that all files are in place we'll see if we intend to minimize duplicates
     if not command.config.preserve_duplicates:
-        movies = _copies_of(str(movie_name), movies, command.config)
+        movies = _copies_of(str(movie_name), movies, command.config, command.parsed_file.hashes if command.parsed_file else None)
 
     if not command.config.preserve_duplicates and len(movies) > 1:
         # the best one gets the first name any of the copies has
