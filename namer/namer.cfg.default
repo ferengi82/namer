@@ -181,7 +181,8 @@ use_alt_phash_tool = True
 # 4k, each process needs 0.8 GiB for those)
 max_ffmpeg_workers =
 
-# Use gpu for the built-in phash generator
+# Use gpu for the built-in phash generator. Measure it first: for 8k movies an Intel Arc A310 took four times as long as
+# the processor (every picture is copied back from the card), with the same phash.
 use_gpu = False
 
 [metadata]

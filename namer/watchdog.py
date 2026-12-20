@@ -26,7 +26,7 @@ from watchdog.observers.api import BaseObserver
 from watchdog.observers.polling import PollingEmitter
 from watchdog.utils.dirsnapshot import DirectorySnapshot
 
-from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_movie_of_ignored_format, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
+from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_movie_of_ignored_format, is_nameless, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
 from namer.metadataapi import get_user_info
@@ -442,8 +442,13 @@ class MovieEventHandler(PatternMatchingEventHandler):
 
     def report_ignored_format(self, path: Path):
         """
-        Says once per extension that its movies stay where they are, else nobody notices.
+        Says once per extension that its movies stay where they are, else nobody notices. The same for each one without a name.
         """
+        if is_nameless(path):
+            if is_movie_of_ignored_format(path, self.__namer_config):
+                logger.warning('Ignored, the movie has no name before its extension, please rename it: {}', path)
+            return
+
         extension = path.suffix.lower()[1:]
         if extension not in self.__formats_reported and is_movie_of_ignored_format(path, self.__namer_config):
             self.__formats_reported.add(extension)

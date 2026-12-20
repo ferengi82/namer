@@ -459,12 +459,19 @@ VIDEO_EXTENSIONS = frozenset(
 )
 
 
+def is_nameless(path: Path) -> bool:
+    """
+    Whether nothing but the extension is left of the name ('.mp4'): that is a hidden file without an extension.
+    """
+    return path.name[:1] == '.' and path.name[1:].lower() in VIDEO_EXTENSIONS
+
+
 def is_movie_of_ignored_format(path: Path, config: NamerConfig) -> bool:
     """
-    A movie namer could handle, if only target_extensions had its extension.
+    A movie namer could handle, if only target_extensions had its extension, or if it had a name.
     """
     extension = path.suffix.lower()[1:]
-    if extension in config.target_extensions or extension not in VIDEO_EXTENSIONS:
+    if not is_nameless(path) and (extension in config.target_extensions or extension not in VIDEO_EXTENSIONS):
         return False
 
     return path.is_file() and path.stat().st_size / (1024 * 1024) >= config.min_file_size

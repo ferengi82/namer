@@ -63,6 +63,17 @@ class IgnoredFormatTest(unittest.TestCase):
             watcher._MovieWatcher__take_up_existing_files()
         self.assertEqual(len(self.warnings()), 1)
 
+    def test_movie_without_a_name(self):
+        # '.mp4' is a hidden file without an extension
+        handler = MovieEventHandler(self.config, lambda command: None, Queue())
+        for path in (self.file('.mp4'), self.file('folder/.wmv'), self.file('.jpg'), self.file('.ts', 100)):
+            handler.on_any_event(FileCreatedEvent(str(path)))
+        nameless = [message for message in self.logged if 'no name' in message]
+        self.assertEqual(len(nameless), 2)
+        self.assertIn('.mp4', nameless[0])
+        self.assertIn('.wmv', nameless[1])
+        self.assertEqual(self.warnings(), [])
+
     def test_every_format_of_the_default_config_is_known(self):
         default = ConfigParser()
         default.read_string(resources.files('namer').joinpath('namer.cfg.default').read_text(encoding='UTF-8'))

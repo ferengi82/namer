@@ -65,19 +65,22 @@ class PackTest(unittest.TestCase):
             config.min_file_size = 0
             movie = new_ea(config.work_dir).get_file()
             pack = movie.parent
-            others = [pack / 'second.ts', pack / 'third.webm']
+            others = [pack / 'second.ts', pack / 'third.webm', pack / '.mp4']
             for other in others:
                 shutil.copy(movie, other)
             process_file(make_command(pack, config))
-            left = sorted(file.name for file in config.work_dir.parent.rglob('*') if file.suffix in ('.ts', '.webm'))
-            self.assertEqual(left, ['second.ts', 'third.webm'])
+            left = sorted(file.name for file in config.work_dir.parent.rglob('*') if file.name in ('second.ts', 'third.webm', '.mp4'))
+            self.assertEqual(left, ['.mp4', 'second.ts', 'third.webm'])
             pack = config.failed_dir / pack.name
             movie, others = pack / movie.name, [pack / other.name for other in others]
             self.assertTrue(is_pack(pack, config))
 
-            # neither a small sample nor a script is a movie
-            for other in others:
+            for other in others[:2]:
                 other.unlink()
+            self.assertTrue(is_pack(pack, config))
+            others[2].unlink()
+
+            # neither a small sample nor a script is a movie
             config.min_file_size = movie.stat().st_size / 1024 / 1024 / 2
             (pack / 'script.ts').write_text('const a = 1')
             self.assertFalse(is_pack(pack, config))

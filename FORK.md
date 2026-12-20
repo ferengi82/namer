@@ -181,7 +181,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   decided. Now the scene whose site and title are in the file name is taken, unless the file name also fits another one.
 - **Ignored formats are reported:** movies whose extension is missing in `target_extensions` (often in older configs: ts,
   webm, asf, vob) stayed in the watch dir without a word. The log now says so, once per extension. Beside a single mp4
-  they were not counted as movies of a pack, and deleted with `del_other_files`.
+  they were not counted as movies of a pack, and deleted with `del_other_files`. The same for a movie named just `.mp4`.
 - **Dates anywhere in the name:** a date in front (`2020.01.18 - Title`), at the end, in brackets or with the day first
   (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020"). The same for a date
   followed by technical details only (`Site.Title.2009.10.04.720x540.SD`): all before it was taken for the site.
