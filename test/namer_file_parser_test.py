@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from loguru import logger
 
+from namer.configuration_utils import to_site_abbreviation
 from namer.fileinfo import parse_file_name
 from namer.command import make_command
 from test import utils
@@ -167,6 +168,41 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
         self.assertEqual(name.name, 'Dr Polla & The Chronic Discharge Conundrum')
         self.assertEqual(name.trans, False)
         self.assertEqual(name.extension, 'mp4')
+
+    def test_xxx_within_a_title(self):
+        """
+        All after XXX is about the release, but not in 'This Aint an XXX Parody': the title was cut off there.
+        """
+        for name, title in {
+            "White Ghetto - 2010-08-05 - This Aint an XXX Parody It's A Midget Movie.mp4": "This Aint an XXX Parody It's A Midget Movie",
+            "POV This - 2013-09-25 - This Isn't Precious - XXX Spoof! (1).mp4": "This Isn't Precious - XXX Spoof! (1)",
+            'Mercenary Pictures 2008-04-01 Lex Steele Xxx 10 - Scene 5 Gianna Michaels.mp4': 'Lex Steele Xxx 10 - Scene 5 Gianna Michaels',
+            'Pierre Woodman 2012-01-03 Blue Angel - XXXX - forest + 1 boy.mp4': 'Blue Angel - XXXX - forest + 1 boy',
+            'Site.22.01.03.Guy.The.XXX.Parody.XXX.1080p.MP4-WRB.mp4': 'Guy The XXX Parody',
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(parse_file_name(name, sample_config()).name.strip(), title)
+
+    def test_xxx_of_a_release(self):
+        for after in ('XXX', 'XXX.1080p.MP4-WRB', 'xxx.720p.web.h264-group', 'XXX.WEB-DL.x264', 'XXX.INTERNAL.MP4-P2P', 'XXX.Internal.SD', 'XXX.VERTICAL.HEVC', 'XXX.WebRip', 'XXX.xpost', 'XXX.DVDRip.x264', 'XXX_1080p', 'XXX.VR180.3072p', 'XXX.8K.VR', 'XXX.3 D.6 K.180lr'):
+            with self.subTest(after):
+                self.assertEqual(parse_file_name(f'EvilAngel.22.01.03.Some.Title.{after}.mp4', sample_config()).name.strip(' _'), 'Some Title')
+
+    def test_a_first_name_is_no_abbreviation(self):
+        config = sample_config()
+        config.site_abbreviations = to_site_abbreviation('{"ps": "PropertySex"}')
+        for name, site in {
+            'Ana Foxxx - Adam and Eve.mp4': 'Ana',
+            'Ana Foxxx - Holly Randall - 2022-07-12 - BTS.mp4': 'Ana Foxxx - Holly Randall',
+            'ana.22.01.03.some.title.mp4': 'AnalAngels',
+            'Ana.22.01.03.Some.Title.mp4': 'AnalAngels',
+            'Ana - 2022-01-03 - Some Title.mp4': 'AnalAngels',
+            'ana.some.title.mp4': 'AnalAngels',
+            'CC-Secluded-Hi.mov': 'CzechCasting',
+            'ps.22.01.03.some.title.mp4': 'PropertySex',
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(parse_file_name(name, config).site, site)
 
     def test_parse_file_name_site_abbreviations(self):
         """

@@ -190,6 +190,10 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Dates anywhere in the name:** a date in front (`2020.01.18 - Title`), at the end, in brackets or with the day first
   (`23.05.2026`) was not found, its parts ended up in site and title (a search for the site "2020"). The same for a date
   followed by technical details only (`Site.Title.2009.10.04.720x540.SD`): all before it was taken for the site.
+- **Titles with XXX** ('This Aint an XXX Parody It's A Midget Movie', 'Lex Steele XXX 10') were cut off there, as if the
+  rest described the release. Now only if it does.
+- **First names are no abbreviations:** 'Ana Foxxx - ...' was taken for the site AnalAngels. An abbreviation written like a
+  name needs a date behind it.
 - **Preferred studios** (`preferred_studios`, the most important one first; default: The Ass Factory, Jules Jordan, Manuel
   Ferrara): of a scene that ThePornDB has at several studios (same title, exact phash or same date and runtime) the entry of
   the first studio in the list is chosen, whatever the file name and the runtime say. `none` switches it off.

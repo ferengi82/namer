@@ -260,8 +260,12 @@ def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
 
 def replace_abbreviations(text: str, namer_config: NamerConfig):
     for abbreviation, full in namer_config.site_abbreviations.items():
-        if abbreviation.match(text):
-            text = abbreviation.sub(full, text, 1)
+        found = abbreviation.match(text)
+        if found:
+            # 'Ana Foxxx' is a performer and not of AnalAngels: written like a name, it needs a date behind it
+            word = found.group().rstrip(' .-')
+            if len(word) < 3 or not word.istitle() or text[found.end() : found.end() + 1].isdigit():
+                text = abbreviation.sub(full, text, count=1)
             break
 
     return text

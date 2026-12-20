@@ -293,7 +293,12 @@ abbreviations = {
     'zzs': 'ZZseries',
 }
 
-re_cleanup = [r'[0-9]{3,4}x[0-9]{3,4}', r'[0-9]{2}fps', r'[0-9]{3,4}p', r'[0-9]k', r'XXX.*', r'\[WEBDL-.*']
+# What follows XXX describes the release, unless the title goes on there: 'An XXX Parody', 'Lex Steele XXX 10'. Then comes a
+# word in lower case (but for its first letter) that says nothing about a file, or a small number.
+_RELEASE = r'(?:web|webrip|webdl|dvd|dvdrip|bdrip|brrip|hdrip|bluray|hdtv|hevc|divx|xvid|internal|repack|proper|readnfo|vertical|german|french|upscaled|remastered|uncensored|imageset|rarbg|xpost|mp4|mkv|avi|wmv|uhd|fhd|vr)'
+_TITLE_GOES_ON = rf'[ ._]+(?:(?!{_RELEASE}(?![a-z]))(?-i:[A-Za-z][a-z]{{2,}})(?![a-z0-9])|[0-9]{{1,2}}(?![0-9a-z]|[ .][dk](?![a-z])))'
+
+re_cleanup = [r'[0-9]{3,4}x[0-9]{3,4}', r'[0-9]{2}fps', r'[0-9]{3,4}p', r'[0-9]k', rf'XXX(?![a-z])(?!{_TITLE_GOES_ON}).*', r'\[WEBDL-.*']
 
 
 def safe_write_file_to_database(working_item: Path, phash: PerceptualHash):
