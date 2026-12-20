@@ -5,6 +5,7 @@ Helper functions to tie in to namer's functionality.
 import gzip
 import math
 import shutil
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from functools import lru_cache
@@ -285,9 +286,8 @@ def delete_file(file_name_str: str, config: NamerConfig) -> bool:
 
 
 # The failed page shows a few values of every log. Decoding 2,483 logs with jsonpickle took 31 s per page on
-# namer-kink, and the lru_cache of 1,024 decoded logs below, read in the same order each time, never hit. Reading the
-# values from the JSON itself does not work for most logs (jsonpickle writes objects seen before as references), so
-# the values are kept per file instead, decoded once until the log changes.
+# namer-kink, nearly all of it to build thousands of objects nobody looks at. So the values are read from the JSON itself,
+# and kept per file until the log changes.
 _READERS = 8
 _reading_new_files = Lock()
 _summaries: Dict[Path, tuple] = {}
@@ -309,13 +309,95 @@ def log_summary(name: str, config: NamerConfig) -> Optional[tuple]:
         return kept[1]
 
     try:
-        log_data = _read_failed_log_file(file, stat.st_size, stat.st_mtime)
-        summary = _summary_from_results(log_data) if log_data else None
+        summary = _read_summary(file)
     except Exception as error:  # a log cut off (namer stopped while writing it) must not take down the whole page
         logger.warning('Unreadable log {}: {}', file, error)
         summary = None
     _summaries[file] = (key, summary)
     return summary
+
+
+def _read_summary(file: Path) -> Optional[tuple]:
+    try:
+        return _summary_from_json(orjson.loads(gzip.decompress(file.read_bytes())))
+    except (AttributeError, LookupError, TypeError, ValueError):
+        # of an older version, empty or damaged
+        log_data = _decode_failed_log_file(file)
+        return _summary_from_results(log_data) if log_data else None
+
+
+def _summary_from_json(log: dict) -> tuple:
+    """
+    What _summary_from_results returns, from the JSON jsonpickle writes. Raises an error for all it does not know.
+    """
+    results, fileinfo = log['results'], log['fileinfo']
+    for item in results:
+        _check_type(item, 'ComparisonResult')
+
+    if fileinfo is not None and 'py/id' in fileinfo:
+        # the same object as in the results, where the first one has it in full
+        if any(item['name_parts'] != fileinfo for item in results[1:]):
+            raise ValueError('Not the one of the results')
+        fileinfo = results[0]['name_parts']
+
+    percentage, scene_duration, phash, oshash, duration = 0.0, None, '', '', 0
+    if results:
+        percentage = max(_percentage(distance, _number(item['name_match'])) for distance, item in zip(_phash_distances(results), results))
+        scene_duration = _number(_check_type(results[0]['looked_up'], 'LookedUpFileInfo')['duration'])
+
+    hashes = _check_type(fileinfo, 'FileInfo')['hashes'] if fileinfo is not None else None
+    if hashes is not None:
+        _check_type(hashes, 'PerceptualHash')
+        phash = _phash_from_json(_check_type(hashes['phash'], 'ImageHash')['hash'])
+        oshash, duration = hashes['oshash'], _number(hashes['duration'])
+        if not isinstance(oshash, str):
+            raise TypeError('Not a hash')
+
+    return percentage, phash, oshash, duration, scene_duration
+
+
+def _check_type(value: dict, name: str) -> dict:
+    if value['py/object'].rpartition('.')[2] != name:
+        raise TypeError(f'Not a {name}')
+    return value
+
+
+def _number(value):
+    if value is not None and not isinstance(value, (int, float)):
+        raise TypeError('Not a number')
+    return value
+
+
+def _phash_distances(results: List[dict]) -> List[Optional[int]]:
+    """None, a number, or one of numpy: [function scalar, (type, bytes)], where only the first one has its type in full"""
+    distances: List[Optional[int]] = []
+    described, type_id = False, None
+    for item in results:
+        value = item['phash_distance']
+        if isinstance(value, dict):
+            function, arguments = value['py/reduce']
+            kind, data = arguments['py/tuple']
+            if 'py/reduce' in kind:
+                described = kind['py/reduce'][1]['py/tuple'][0] == 'i8' and kind['py/reduce'][2]['py/tuple'][1] == '<'
+            elif type_id is None:
+                type_id = kind['py/id']
+
+            number = b64decode(data['py/b64'])
+            if not described or len(number) != 8 or kind.get('py/id', type_id) != type_id or not function['py/function'].endswith('.scalar'):
+                raise TypeError('Not a number')
+            value = int.from_bytes(number, 'little', signed=True)
+        distances.append(_number(value))
+
+    return distances
+
+
+def _phash_from_json(array: dict) -> str:
+    """64 bits as an array of numpy: [function, arguments, (version, shape, type, by columns, bytes)]"""
+    _, shape, kind, by_columns, data = array['py/reduce'][2]['py/tuple']
+    bits = b64decode(data['py/b64'])
+    if shape['py/tuple'] != [8, 8] or kind['py/reduce'][1]['py/tuple'][0] != 'b1' or by_columns or len(bits) != 64:
+        raise TypeError('Not a phash')
+    return f"{int(''.join('1' if bit else '0' for bit in bits), 2):016x}"
 
 
 def _percentage(phash_distance, name_match) -> float:
@@ -368,8 +450,12 @@ def read_failed_log_file(name: str, config: NamerConfig) -> Optional[ComparisonR
     return res
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=16)
 def _read_failed_log_file(file: Path, file_size: int, file_update: float) -> Optional[ComparisonResults]:
+    return _decode_failed_log_file(file)
+
+
+def _decode_failed_log_file(file: Path) -> Optional[ComparisonResults]:
     res: Optional[ComparisonResults] = None
     if file.is_file():
         data = gzip.decompress(file.read_bytes())
