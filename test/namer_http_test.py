@@ -131,19 +131,23 @@ class SharedLimiterTest(unittest.TestCase):
             # 2 at once, 2 after one window, the fifth after the second: for both together
             self.assertGreaterEqual(time.monotonic() - start, 0.6)
             self.assertLess(time.monotonic() - start, 2)
-            # other hosts count apart
-            start = time.monotonic()
-            self.assertTrue(first.try_acquire('thumb.theporndb.net'))
-            self.assertLess(time.monotonic() - start, 0.2)
+
+    @NEEDS_FLOCK
+    def test_other_hosts_count_apart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'tpdb.json'
+            first, second = SharedLimiter(path, 2, 60), SharedLimiter(path, 2, 60)
+            self.assertTrue(first.try_acquire('api.theporndb.net', blocking=False))
+            self.assertTrue(second.try_acquire('api.theporndb.net', blocking=False))
+            self.assertFalse(first.try_acquire('api.theporndb.net', blocking=False))
+            self.assertTrue(first.try_acquire('thumb.theporndb.net', blocking=False))
 
     @NEEDS_FLOCK
     def test_one_namer_alone_may_use_all_of_it(self):
         with tempfile.TemporaryDirectory() as folder:
             limiter = SharedLimiter(Path(folder) / 'tpdb.json', 12, 72)
-            start = time.monotonic()
             for _ in range(12):
-                limiter.try_acquire('api.theporndb.net')
-            self.assertLess(time.monotonic() - start, 1)
+                self.assertTrue(limiter.try_acquire('api.theporndb.net', blocking=False))
             self.assertFalse(limiter.try_acquire('api.theporndb.net', blocking=False))
 
     @NEEDS_FLOCK
