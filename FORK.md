@@ -18,6 +18,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   requests there (`flock`, per host), so the limits hold for all of them together and a single busy instance may use
   all of it. A 429 seen by one pauses all of them for its `Retry-After`. If the file is unusable, an instance falls back
   to its own default limits instead of stopping.
+- **After a 429 without `Retry-After`** (ThePornDB sends none) namer waits 5, 10, 20, 40 and 60 s before it tries again,
+  instead of 1, 2 and 4 s, after which the search was given up and the movie could end up among the failed ones.
 - **Fewer requests:** `match()` asked for the same scene once per candidate; each address is now fetched once per file.
   404 answers are cached too. When a scene has the phash, site, date and title of the movie, it is not searched by name.
 - **New movies first:** a retry queues all failed movies, at some ten requests each thousands of them take hours. New ones

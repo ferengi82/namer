@@ -175,6 +175,8 @@ class Http:
     RETRIES = 3
     RETRY_BACKOFF = 1
     RETRY_STATUSES = (429, 500, 502, 503, 504)
+    # ThePornDB says no time with its 429, and counts per minute: 1, 2 and 4 s were too short, and the search was lost
+    LIMITED_WAITS = (5, 10, 20, 40, 60)
 
     # The plain and the cached session share one limiter, so their requests count together
     limiter = make_limiter(REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE)
@@ -210,35 +212,51 @@ class Http:
         session = cache_session if isinstance(cache_session, CachedLimiterSession) else Http.session
         kwargs.setdefault('timeout', TIMEOUT)
 
-        for attempt in range(retries + 1):
+        attempt, limited = 0, 0  # tries again after other errors, and after a 429
+        while True:
             try:
                 response = session.request(method.value, url, **kwargs)
-                if response.status_code not in Http.RETRY_STATUSES or attempt >= retries:
-                    return response
-
-                retry_after = response.headers.get('Retry-After')
-                try:
-                    delay = float(retry_after) if retry_after else backoff * (2 ** attempt)
-                except (ValueError, TypeError):
-                    delay = backoff * (2 ** attempt)
-
-                response.close()
-
-                if response.status_code == 429 and isinstance(Http.limiter, SharedLimiter):
-                    Http.limiter.blocked(urlparse(url).netloc, delay)
-
-                logger.warning(f'HTTP {response.status_code} for "{url}". Retrying in {delay:.1f}s ({attempt + 1}/{retries})')
-                time.sleep(delay)
             except (ConnectionError, Timeout, ChunkedEncodingError) as error:
                 if attempt >= retries:
                     raise
 
                 delay = backoff * (2 ** attempt)
-
-                logger.warning(f'{type(error).__name__} for "{url}". Retrying in {delay:.1f}s ({attempt + 1}/{retries})')
+                attempt += 1
+                logger.warning(f'{type(error).__name__} for "{url}". Retrying in {delay:.1f}s ({attempt}/{retries})')
                 time.sleep(delay)
+                continue
 
-        raise RuntimeError('Unexpected retry loop termination')
+            if response.status_code not in Http.RETRY_STATUSES:
+                return response
+
+            if response.status_code == 429:
+                if limited >= len(Http.LIMITED_WAITS):
+                    return response
+                delay = Http.__retry_after(response, Http.LIMITED_WAITS[limited])
+                limited += 1
+                count = f'{limited}/{len(Http.LIMITED_WAITS)}'
+            else:
+                if attempt >= retries:
+                    return response
+                delay = Http.__retry_after(response, backoff * (2 ** attempt))
+                attempt += 1
+                count = f'{attempt}/{retries}'
+
+            response.close()
+
+            if response.status_code == 429 and isinstance(Http.limiter, SharedLimiter):
+                Http.limiter.blocked(urlparse(url).netloc, delay)
+
+            logger.warning(f'HTTP {response.status_code} for "{url}". Retrying in {delay:.1f}s ({count})')
+            time.sleep(delay)
+
+    @staticmethod
+    def __retry_after(response, default: float) -> float:
+        """The seconds the server asks for, else default"""
+        try:
+            return float(response.headers.get('Retry-After') or default)
+        except (ValueError, TypeError):
+            return default
 
     @staticmethod
     def get(url: str, **kwargs):

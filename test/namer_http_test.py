@@ -194,6 +194,23 @@ class SharedLimiterTest(unittest.TestCase):
             cfg.write_text('[namer]\nrate_limit_file = /storage/shared/tpdb.json\n', encoding='UTF-8')
             self.assertEqual(default_config(cfg).rate_limit_file, Path('/storage/shared/tpdb.json').resolve())
 
+    def retried(self, status: int, refusals: int):
+        """The answer, and the seconds waited before each new try"""
+        Http.configure(REQUESTS_PER_10_SECONDS, REQUESTS_PER_MINUTE)
+        answers = [mock.Mock(status_code=status, headers={}) for _ in range(refusals)] + [mock.Mock(status_code=200, headers={})]
+        with mock.patch.object(Http.session, 'request', side_effect=answers), mock.patch('namer.http.time.sleep') as sleep:
+            answer = Http.get('https://api.theporndb.net/scenes')
+        return answer.status_code, [call.args[0] for call in sleep.call_args_list]
+
+    def test_a_429_without_a_time_waits_until_theporndb_takes_requests_again(self):
+        # ThePornDB says no time; its limits are per minute: 1, 2 and 4 seconds were not enough, the search was lost
+        self.assertEqual(self.retried(429, 5), (200, [5, 10, 20, 40, 60]))
+        self.assertEqual(self.retried(429, 6), (429, [5, 10, 20, 40, 60]))
+
+    def test_other_errors_are_tried_again_soon(self):
+        self.assertEqual(self.retried(503, 3), (200, [1, 2, 4]))
+        self.assertEqual(self.retried(503, 4), (503, [1, 2, 4]))
+
     @NEEDS_FLOCK
     def test_a_429_through_http_pauses_the_others(self):
         with tempfile.TemporaryDirectory() as folder:
