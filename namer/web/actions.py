@@ -28,6 +28,7 @@ from namer.fileinfo import FileInfo, parse_file_name
 from namer.metadataapi import __build_url, __evaluate_match, __metadataapi_response_to_data, __request_response_json_object
 from namer.namer import calculate_phash
 from namer.videophash import PerceptualHash
+from namer.videophash.videophash import is_mpeg_container
 
 
 class SearchType(str, Enum):
@@ -262,6 +263,9 @@ def get_phash_results(file: str, search_type: SearchType, config: NamerConfig) -
         return {}
 
     phash = calculate_phash(phash_file, config)
+    if not phash and is_mpeg_container(phash_file):
+        # as the automatic search does it: H.264 in ts often has no key picture after the last screenshot
+        phash = config.vph_alt.get_hashes(phash_file, max_workers=config.max_ffmpeg_workers, use_gpu=bool(config.use_gpu), exact=True)
     if not phash:
         # a search without a condition answers with any scenes
         return {'file': file, 'files': []}

@@ -18,6 +18,7 @@ from loguru import logger
 from namer import configuration_utils
 from namer.command import make_command
 from namer.ffmpeg import _parse_ffprobe_output
+from namer.videophash import return_perceptual_hash
 from namer.web import actions
 from namer.web.actions import SearchType
 from test import utils
@@ -177,6 +178,19 @@ class WebActionsTest(unittest.TestCase):
             result = actions.get_phash_results('broken.mp4', SearchType.ANY, self.config)
         request.assert_not_called()
         self.assertEqual(result, {'file': 'broken.mp4', 'files': []})
+
+    def test_phash_search_of_a_ts_takes_the_exact_pictures(self):
+        # H.264 in ts: ffmpeg finds no key picture after the last screenshots, as Stash does it there is no phash
+        self.failed_movie('movie.ts')
+        self.failed_movie('movie.mp4')
+        exact = return_perceptual_hash(60, 'a' * 16, 'b' * 16)
+        self.config.vph_alt = mock.Mock()
+        self.config.vph_alt.get_hashes.return_value = exact
+        for name, asked in (('movie.ts', True), ('movie.mp4', False)):
+            with self.subTest(name), mock.patch.object(actions, 'calculate_phash', return_value=None), mock.patch.object(actions, '__request_response_json_object', return_value='') as request:
+                actions.get_phash_results(name, SearchType.SCENES, self.config)
+                self.assertEqual(['hash=aaaaaaaaaaaaaaaa' in call.args[0] for call in request.call_args_list], [True] if asked else [])
+        self.assertTrue(self.config.vph_alt.get_hashes.call_args.kwargs['exact'])
 
     def search(self, query: str, file: Optional[str] = 'SZ2333_Claudia_Mac_4K.mp4'):
         """Returns what ThePornDB was asked for, and the results"""
