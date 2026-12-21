@@ -269,6 +269,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   escapes rejected; only `target_extensions`).
 - **Seeking in converted videos** (mkv, avi, wmv ...): the browser cannot seek in what ffmpeg converts on the fly, so
   the player shows its own position bar for them and restarts the stream at the chosen second.
+- **Windows, Python 3.13:** a file deleted a moment ago resolves to the long form `\\?\C:\...`; it no longer counts as
+  outside the watch dir (logged as an error, and failed a test now and then).
 - **A screenshot that failed** while the others did not (up to 5 of the 25) is taken once more, alone: three large
   movies (8k, 4k) had no phash although they are readable. The warning names the last line ffmpeg wrote.
 - **Search by phash** on the failed page takes the exact pictures of a mpg or ts when the usual ones give none, as the

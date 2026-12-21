@@ -15,7 +15,7 @@ from unittest import mock
 from loguru import logger
 from watchdog.events import FileCreatedEvent
 
-from namer.watchdog import STOPPING, MovieEventHandler, MovieWatcher
+from namer.watchdog import STOPPING, MovieEventHandler, MovieWatcher, without_long_prefix
 from test.utils import sample_config
 
 MOVIE = Path(__file__).resolve().parent / 'Site.22.01.01.painful.pun.XXX.720p.xpost.mp4'
@@ -92,6 +92,21 @@ class ExtraWaitTest(unittest.TestCase):
         with mock.patch('namer.watchdog.done_copying', side_effect=lambda file: file.unlink() is None):
             MovieEventHandler(self.config, queued.append, Queue()).on_any_event(FileCreatedEvent(str(movie)))
         self.assertEqual((queued, errors), ([], []))
+
+    def test_windows_long_path_of_a_vanished_file(self):
+        # Python 3.13 on Windows: resolve() of a file deleted a moment ago (namer's own .unfinished) returns the long form \\?\C:\...,
+        # which did not count as in the watch dir and was logged as an error
+        part = self.dir / 'watch' / 'movie.mp4.unfinished'
+        errors = []
+        sink = logger.add(errors.append, level='ERROR')
+        self.addCleanup(logger.remove, sink)
+        resolve = Path.resolve
+        with mock.patch.object(Path, 'resolve', lambda path, *args, **kwargs: Path('\\\\?\\' + str(resolve(path, *args, **kwargs)))):
+            MovieEventHandler(self.config, [].append, Queue()).on_any_event(FileCreatedEvent(str(part)))
+        self.assertEqual(errors, [])
+        for long, short in (('\\\\?\\C:\\watch\\a.mp4', 'C:\\watch\\a.mp4'), ('\\\\?\\UNC\\server\\share\\a.mp4', '\\\\server\\share\\a.mp4'), ('/watch/a.mp4', '/watch/a.mp4')):
+            with self.subTest(long):
+                self.assertEqual(str(without_long_prefix(Path(long))), str(Path(short)))
 
     def test_stopping_does_not_sit_out_the_wait(self):
         self.config.extra_sleep_time = 15

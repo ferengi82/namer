@@ -370,6 +370,19 @@ def _files_of(directory: Path) -> Dict[Path, Tuple[int, float]]:
     return files
 
 
+def without_long_prefix(path: Path) -> Path:
+    """
+    Python 3.13 on Windows resolves a file deleted a moment ago to the long form \\\\?\\C:\\... (\\\\?\\UNC\\server\\...), which is
+    not relative to the watch dir.
+    """
+    text = str(path)
+    if text.startswith('\\\\?\\UNC\\'):
+        return Path('\\\\' + text[8:])
+    if text.startswith('\\\\?\\'):
+        return Path(text[4:])
+    return path
+
+
 class MovieEventHandler(PatternMatchingEventHandler):
     """
     When a new movie file is detected, this class handles the event,
@@ -405,7 +418,7 @@ class MovieEventHandler(PatternMatchingEventHandler):
         if isinstance(file_path, bytes):
             file_path = file_path.decode('UTF-8')
 
-        path = Path(file_path).resolve()
+        path = without_long_prefix(Path(file_path).resolve())
         if not path.is_relative_to(self.__namer_config.watch_dir):
             logger.error('file should be in watch dir {}', path)
             return
