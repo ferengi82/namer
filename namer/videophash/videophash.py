@@ -30,6 +30,17 @@ MPEG_CONTAINERS = frozenset('mpg mpeg mpe vob ts m2ts mts m2t tp trp'.split())
 LEAD_SECONDS = 12
 
 
+# Screenshots taken once more when they failed while the others did not: more fail where the movie is damaged
+AGAIN = 5
+
+
+def _reason(error: BaseException) -> str:
+    """With what ffmpeg said: its last line"""
+    said = getattr(error, 'stderr', None)
+    lines = said.decode('UTF-8', 'replace').strip().splitlines() if isinstance(said, bytes) else []
+    return f'{error} ({lines[-1]})' if lines else str(error)
+
+
 def is_mpeg_container(file: Path) -> bool:
     return file.suffix.lower()[1:] in MPEG_CONTAINERS
 
@@ -144,14 +155,25 @@ class VideoPerceptualHash:
                 queue.append(future)
 
         concurrent.futures.wait(queue)
-        try:
-            images = [item.result() for item in queue]
-        except Exception as error:
+        images: List[Optional[Image.Image]] = [None if item.exception() else item.result() for item in queue]
+        failed = [idx for idx, image in enumerate(images) if image is None]
+        if 0 < len(failed) <= AGAIN:
+            # one of the ffmpeg processes failed while the others did not (8k movies, while the host was busy): once more,
+            # alone. A movie cut off or with its picture ending early fails again, in a moment
+            for idx in failed:
+                try:
+                    images[idx] = self.__ffmpeg.extract_screenshot(file, offset + (idx * step_size), self.__screenshot_width, use_gpu, lead)
+                except Exception:
+                    pass
+
+        missing = [idx for idx, image in enumerate(images) if image is None]
+        if missing:
             # a damaged or cut off movie: no phash, the name may still find it
-            logger.warning('Could not take the screenshots for a phash of "{}": {}', file, error)
+            error = queue[missing[0]].exception()
+            logger.warning('Could not take the screenshots for a phash of "{}": {}', file, _reason(error) if error else 'no picture')
             return []
 
-        return images
+        return images  # type: ignore[return-value]
 
     def __concat_images(self, images: List[Image.Image]) -> Image.Image:
         width, height = images[0].size

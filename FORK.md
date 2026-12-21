@@ -269,6 +269,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   escapes rejected; only `target_extensions`).
 - **Seeking in converted videos** (mkv, avi, wmv ...): the browser cannot seek in what ffmpeg converts on the fly, so
   the player shows its own position bar for them and restarts the stream at the chosen second.
+- **A screenshot that failed** while the others did not (up to 5 of the 25) is taken once more, alone: three large
+  movies (8k, 4k) had no phash although they are readable. The warning names the last line ffmpeg wrote.
 - **Search by phash** on the failed page takes the exact pictures of a mpg or ts when the usual ones give none, as the
   automatic search does (H.264 in ts often has no key picture after the last screenshot).
 - **Search by name** on the failed page shows the runtime of the file beside the one of the scene, as the search by phash

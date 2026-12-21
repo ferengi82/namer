@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import ffmpeg
+
 from namer.ffmpeg import FFMpeg
 from namer.namer import calculate_phash
 from namer.videophash import return_perceptual_hash
@@ -67,6 +69,36 @@ class PhashLengthTest(unittest.TestCase):
             self.assertIsNone(self.phash.get_hashes(movie))
         self.assertEqual(taken.call_count, 25)
 
+
+    def test_a_screenshot_that_failed_once_is_taken_again(self):
+        # 8k movies had no phash while others took theirs: one of the 25 ffmpeg processes had failed
+        movie = self._movie('once.mp4', 20)
+        expected = str(self.phash.get_hashes(movie).phash)
+        take, failed = self.ffmpeg.extract_screenshot, []
+
+        def once(file, time, *args):
+            if len(failed) < 2 and time > 10:
+                failed.append(time)
+                raise ffmpeg.Error('ffmpeg', b'', b'Cannot allocate memory')
+            return take(file, time, *args)
+
+        with mock.patch.object(self.ffmpeg, 'extract_screenshot', side_effect=once) as taken:
+            found = VideoPerceptualHash(self.ffmpeg).get_hashes(movie)
+        self.assertEqual(str(found and found.phash), expected)
+        self.assertEqual(taken.call_count, 27)
+
+    def test_failing_again_gives_no_phash(self):
+        movie = self._movie('always.mp4', 20)
+        take = self.ffmpeg.extract_screenshot
+
+        def always(file, time, *args):
+            if 10 < time < 12:
+                raise ffmpeg.Error('ffmpeg', b'', b'something\nInvalid data found when processing input\n')
+            return take(file, time, *args)
+
+        with mock.patch.object(self.ffmpeg, 'extract_screenshot', side_effect=always), mock.patch('namer.videophash.videophash.logger') as log:
+            self.assertIsNone(VideoPerceptualHash(self.ffmpeg).get_hashes(movie))
+        self.assertIn('Invalid data found when processing input', str(log.warning.call_args))
 
 class PhashToolFallbackTest(unittest.TestCase):
     """The videohashes tool finds no phash for some movies the built-in generator can read"""
