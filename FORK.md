@@ -275,6 +275,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **En and em dashes as separators** (`Site – 2020-01-01 – Title`): site and title no longer keep them at their ends.
 - **Windows, Python 3.13:** a file deleted a moment ago resolves to the long form `\\?\C:\...`; it no longer counts as
   outside the watch dir (logged as an error, and failed a test now and then).
+- **ffmpeg 7 refused damaged movies' screenshots:** it ends with an error when more than 2/3 of the pictures it decoded
+  to reach the one asked for were damaged ('Decode error rate ... exceeds maximum'), after it wrote that one. namer takes
+  the picture written, the one ffmpeg 6 gives without an error. Three movies of the user had no phash in the container.
 - **A screenshot that failed** while the others did not (up to 5 of the 25) is taken once more, alone: three large
   movies (8k, 4k) had no phash although they are readable. The warning names the last line ffmpeg wrote.
 - **Failed page:** the columns PHash and OSHash are hidden at every start, whatever was saved; the column

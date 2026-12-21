@@ -502,14 +502,22 @@ class FFMpeg:
         output_args = {'ss': lead} if lead else {}
 
         # fmt: off
-        out, _ = (
+        stream = (
             ffmpeg
             .input(file, ss=screenshot_time - lead if lead else screenshot_time, **input_args)
             # not .filter(): that takes the first video stream, which may be an embedded poster. So ffmpeg chooses, as
             # it does for the videohashes tool
             .output('pipe:', vframes=1, format='rawvideo', vcodec='bmp', vf=f'scale={screenshot_width}:-2', **output_args)
-            .run(quiet=True, capture_stdout=True, cmd=self.__ffmpeg_cmd)
         )
+        # fmt: on
+        try:
+            out, _ = stream.run(quiet=True, capture_stdout=True, cmd=self.__ffmpeg_cmd)
+        except ffmpeg.Error as error:
+            # ffmpeg 7 ends with an error when more than 2/3 of the pictures it decoded to reach this one were damaged
+            # ('Decode error rate ... exceeds maximum'), after it has written it. ffmpeg 6 takes the same picture
+            if not error.stdout:
+                raise
+            out = error.stdout
         out = BytesIO(out)
         image = Image.open(out)
 

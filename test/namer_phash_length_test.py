@@ -3,6 +3,7 @@ The phash of movies whose sound goes on after the picture has ended: 25 screensh
 the last of them found nothing, and there was no phash at all.
 """
 
+import io
 import subprocess
 import tempfile
 import unittest
@@ -99,6 +100,20 @@ class PhashLengthTest(unittest.TestCase):
         with mock.patch.object(self.ffmpeg, 'extract_screenshot', side_effect=always), mock.patch('namer.videophash.videophash.logger') as log:
             self.assertIsNone(VideoPerceptualHash(self.ffmpeg).get_hashes(movie))
         self.assertIn('Invalid data found when processing input', str(log.warning.call_args))
+
+    def test_picture_written_although_ffmpeg_7_reports_an_error(self):
+        # ffmpeg 7 ends with an error when more than 2/3 of the pictures it decoded to reach the one asked for were
+        # damaged ('Decode error rate 0.99 exceeds maximum 0.67'), after it wrote that one; ffmpeg 6 does not
+        movie = self._movie('damaged.mp4', 20)
+        picture = self.ffmpeg.extract_screenshot(movie, 5.0, 160)
+        written = io.BytesIO()
+        picture.save(written, format='BMP')
+        refused = ffmpeg.Error('ffmpeg', written.getvalue(), b'Decode error rate 0.998 exceeds maximum 0.666667\nConversion failed!\n')
+        with mock.patch.object(ffmpeg.nodes.OutputStream, 'run', side_effect=refused):
+            self.assertEqual(self.ffmpeg.extract_screenshot(movie, 5.0, 160).tobytes(), picture.tobytes())
+        nothing = ffmpeg.Error('ffmpeg', b'', b'moov atom not found\n')
+        with mock.patch.object(ffmpeg.nodes.OutputStream, 'run', side_effect=nothing), self.assertRaises(ffmpeg.Error):
+            self.ffmpeg.extract_screenshot(movie, 5.0, 160)
 
 class PhashToolFallbackTest(unittest.TestCase):
     """The videohashes tool finds no phash for some movies the built-in generator can read"""
