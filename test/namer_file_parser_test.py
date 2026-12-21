@@ -272,6 +272,11 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
                 self.assertEqual((found.site, found.date, found.name), expected)
         found = parse_file_name('OF.FakeTruckDriver.Lily.Phillips.Gangbang.\u200b2025.1080p..mp4', config)
         self.assertNotIn('\u200b', found.name)
+        # en and em dashes as separators: 'Site \u2013' and '\u2013 Title' were read
+        for name in ('Site \u2013 2020-01-01 \u2013 Title Two.mp4', 'Site \u2014 2020-01-01 \u2014 Title Two.mp4', 'Site\u20132020-01-01\u2013Title Two.mp4'):
+            with self.subTest(repr(name)):
+                found = parse_file_name(name, config)
+                self.assertEqual((found.site, found.date, found.name), expected)
         # a dash in the title stays
         self.assertEqual(parse_file_name('Site - 2020-01-01 - After School \u2013 Blonde.mp4', config).name, 'After School \u2013 Blonde')
 

@@ -272,6 +272,7 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Invisible characters and other spaces** in file names (zero width space, BOM, no-break space): they stayed in the
   title and were searched for, a no-break space was no separator. Removed, or read as a space, before the name is parsed
   and in the search by name; `source_file_name` keeps them.
+- **En and em dashes as separators** (`Site – 2020-01-01 – Title`): site and title no longer keep them at their ends.
 - **Windows, Python 3.13:** a file deleted a moment ago resolves to the long form `\\?\C:\...`; it no longer counts as
   outside the watch dir (logged as an error, and failed a test now and then).
 - **A screenshot that failed** while the others did not (up to 5 of the 25) is taken once more, alone: three large

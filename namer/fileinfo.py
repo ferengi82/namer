@@ -74,6 +74,10 @@ class FileInfo:
         """
 
 
+# Separators at the ends of site and title: the hyphen, and en and em dash, which some write instead
+_DASHES = '-\u2013\u2014'
+
+
 def name_cleaner(name: str, re_cleanup: List[Pattern]) -> str:
     """
     Given the name parts, following a date, but preceding the file extension, attempt to glean
@@ -83,7 +87,7 @@ def name_cleaner(name: str, re_cleanup: List[Pattern]) -> str:
         name = regex.sub('', name)
 
     name = name.replace('.', ' ')
-    name = ' '.join(name.split()).strip('-')
+    name = ' '.join(name.split()).strip(_DASHES).strip()
 
     return name
 
@@ -257,7 +261,7 @@ def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
             file_name_parts.name = name_cleaner(match.group('name'), namer_config.re_cleanup)
 
         if match.groupdict().get('site'):
-            file_name_parts.site = match.group('site')
+            file_name_parts.site = match.group('site').strip(_DASHES + ' ') or None
 
         if match.groupdict().get('trans'):
             trans = match.group('trans')
