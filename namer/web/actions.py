@@ -24,7 +24,7 @@ from werkzeug.routing import Rule
 from namer.command import LOOKS_AT_ONCE, Command, gather_target_files_from_dir, is_interesting_movie, is_relative_to
 from namer.comparison_results import ComparisonResults, SceneType
 from namer.configuration import NamerConfig
-from namer.fileinfo import FileInfo, parse_file_name
+from namer.fileinfo import FileInfo, _plain_spaces, parse_file_name
 from namer.metadataapi import __build_url, __evaluate_match, __metadataapi_response_to_data, __request_response_json_object
 from namer.namer import calculate_phash
 from namer.videophash import PerceptualHash
@@ -212,6 +212,7 @@ _RESOLUTION = re.compile(r'(?:^|[\s._\-(\[]+)(?:[1-9]k|[0-9]{3,4}p)(?![^\W_])[)\
 
 
 def _without_resolution(query: str) -> str:
+    query = _plain_spaces(query)
     return _RESOLUTION.sub('', query).strip(' ._-') or query
 
 

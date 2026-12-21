@@ -227,6 +227,7 @@ class WebActionsTest(unittest.TestCase):
             'Claudia Mac (4K)': 'Claudia Mac',
             '4K - Claudia Mac [1080p]': 'Claudia Mac',
             'Claudia Mac': 'Claudia Mac',
+            'Claudia\u200b\u00a0Mac 4K': 'Claudia Mac',
             'Site - 2020-01-01 - 24K Gold, Part 4 (2)': 'Site - 2020-01-01 - 24K Gold, Part 4 (2)',
             '4K': '4K',
         }.items():

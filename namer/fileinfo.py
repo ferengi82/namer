@@ -220,18 +220,30 @@ def _parse_around_date(regex: Pattern[str], match: Optional[Match[str]], path: P
     return (inner, found, None) if inner else (match, None, None)
 
 
+# Zero width spaces, joiners, direction marks, soft hyphen, BOM: they stayed in the title and were searched for
+_INVISIBLE = re.compile('[\u00ad\u200b-\u200f\u2060\ufeff]')
+# No-break and other spaces: no separator for the parser
+_SPACES = re.compile('[\u00a0\u2000-\u200a\u202f\u205f\u3000]')
+
+
+def _plain_spaces(name: str) -> str:
+    return _SPACES.sub(' ', _INVISIBLE.sub('', name))
+
+
 def parse_file_name(filename: str, namer_config: NamerConfig) -> FileInfo:
     """
     Given an input name of the form site-yy.mm.dd-some.name.part.1.XXX.2160p.mp4,
     parses out the relevant information in to a structure form.
     """
     filename = replace_abbreviations(filename, namer_config)
+    original = filename
+    filename = _plain_spaces(filename)
     regex = parser_config_to_regex(namer_config.name_parser)
     path = PurePath(filename)
     file_name_parts = FileInfo()
     file_name_parts.extension = path.suffix[1:]
-    file_name_parts.source_file_name = filename
-    file_name_parts.source_file_stem = path.stem
+    file_name_parts.source_file_name = original
+    file_name_parts.source_file_stem = PurePath(original).stem
     match, found_date, title = _parse_around_date(regex, _match_name(regex, filename), path, namer_config)
     if title is not None:
         file_name_parts.date = found_date

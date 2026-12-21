@@ -262,5 +262,18 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
                     self.assertEqual(command.parsed_file.extension, 'mp4')
 
 
+    def test_invisible_characters_and_other_spaces(self):
+        """A zero width space stayed in the title and was searched for, a no-break space was no separator"""
+        config = sample_config()
+        expected = ('Site', '2020-01-01', 'Title Two')
+        for name in ('Site - 2020-01-01 - Title\u200b Two.mp4', 'Site\u00a0-\u00a02020-01-01\u00a0-\u00a0Title Two.mp4', '\ufeffSite - 2020-01-01 - Title Two\u2060.mp4', 'Site\u2009-\u20092020-01-01 - Title\u202fTwo.mp4'):
+            with self.subTest(repr(name)):
+                found = parse_file_name(name, config)
+                self.assertEqual((found.site, found.date, found.name), expected)
+        found = parse_file_name('OF.FakeTruckDriver.Lily.Phillips.Gangbang.\u200b2025.1080p..mp4', config)
+        self.assertNotIn('\u200b', found.name)
+        # a dash in the title stays
+        self.assertEqual(parse_file_name('Site - 2020-01-01 - After School \u2013 Blonde.mp4', config).name, 'After School \u2013 Blonde')
+
 if __name__ == '__main__':
     unittest.main()
