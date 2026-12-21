@@ -277,6 +277,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   outside the watch dir (logged as an error, and failed a test now and then).
 - **A screenshot that failed** while the others did not (up to 5 of the 25) is taken once more, alone: three large
   movies (8k, 4k) had no phash although they are readable. The warning names the last line ffmpeg wrote.
+- **Failed page:** the columns PHash and OSHash are hidden at every start, whatever was saved; the column
+  button shows them for the while.
 - **Search by phash** on the failed page takes the exact pictures of a mpg or ts when the usual ones give none, as the
   automatic search does (H.264 in ts often has no key picture after the last screenshot).
 - **Search by name** on the failed page shows the runtime of the file beside the one of the scene, as the search by phash

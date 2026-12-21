@@ -370,6 +370,19 @@ class UnitTestAsTheDefaultExecution(unittest.TestCase):
             wait.until(ready)
             self.assertEqual(rows(), 25)
 
+            def headers():
+                return browser.execute_script("return [...document.querySelectorAll('#failed thead th')].map(th => th.textContent.trim()).filter(Boolean)")
+
+            # the two hash columns are hidden at every start, they can be shown for the while
+            self.assertEqual(headers(), ['File Name', 'Extension', 'Date', 'Completed', 'Size', 'Percentage', 'Duration'])
+            browser.find_element(By.CSS_SELECTOR, '#tableButtons button').click()
+            wait.until(lambda driver: driver.execute_script("return [...document.querySelectorAll('.dt-button-collection .dt-button')].some(b => b.textContent.trim() === 'PHash')"))
+            browser.execute_script("[...document.querySelectorAll('.dt-button-collection .dt-button')].find(b => b.textContent.trim() === 'PHash').click()")
+            wait.until(lambda _: 'PHash' in headers())
+            browser.refresh()
+            wait.until(ready)
+            self.assertEqual(headers(), ['File Name', 'Extension', 'Date', 'Completed', 'Size', 'Percentage', 'Duration'])
+
     def test_parrot(self):
         with ParrotWebServer() as parrot:
             parrot.set_response('/test?', bytearray('response', 'utf-8'))

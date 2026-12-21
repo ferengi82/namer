@@ -64,6 +64,9 @@ export class Helpers {
       ]
     })
 
+    // whatever the saved state says
+    Helpers.#table.columns('.startHidden').visible(false)
+
     table.removeClass('loading') // only the rows of the first page are left, see main.scss
     tableButtons.empty()
     Helpers.#table.buttons().container().appendTo(tableButtons)

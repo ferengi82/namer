@@ -10,9 +10,10 @@
             {% endif %}
             <th scope="col">Size</th>
             {% if config.add_columns_from_log and config.write_namer_failed_log and active_page == 'failed' %}
+                {# hidden at every start, the column button shows them for the while #}
                 <th scope="col">Percentage</th>
-                <th scope="col">PHash</th>
-                <th scope="col">OSHash</th>
+                <th scope="col" class="startHidden">PHash</th>
+                <th scope="col" class="startHidden">OSHash</th>
                 <th scope="col">Duration</th>
             {% endif %}
             {% if active_page == 'failed' %}
