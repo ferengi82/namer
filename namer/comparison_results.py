@@ -601,7 +601,7 @@ class ComparisonResults:
                         match = None
 
         matches = [result for result in results if result.is_match()]
-        return match or self.__same_scene_on_several_sites(matches) or self.__named_by_the_file(matches) or self.__of_the_same_runtime(matches, fitting) or self.__as_the_file_name_says(results)
+        return match or self.__same_scene_on_several_sites(matches) or self.__named_by_the_file(matches) or self.__of_the_same_runtime(matches, fitting) or self.__as_the_file_name_says(results) or self.__named_anywhere(matches)
 
     @staticmethod
     def __same_scene_on_several_sites(matches: List[ComparisonResult]) -> Optional[ComparisonResult]:
@@ -635,6 +635,31 @@ class ComparisonResults:
             return named[0]
 
         return None
+
+    def __named_anywhere(self, matches: List[ComparisonResult]) -> Optional[ComparisonResult]:
+        """
+        The parts of a file name are not always read right ('vrconk..Performer.-..Title..01.07.19..Oculus.6k'). Of several
+        exact phash matches the only one whose site and title are anywhere in it is meant, if it has the runtime of the
+        file, and the titles of the others are far from the file name.
+        """
+        stem = self.fileinfo.source_file_stem if self.fileinfo else None
+        if not stem or len(matches) < 2 or not all(result.is_phash_match() for result in matches):
+            return None
+
+        def has_site(result: ComparisonResult) -> bool:
+            site = _plain(result.looked_up.site)
+            return len(site) >= 4 and site in _plain(stem)
+
+        named = [result for result in matches if has_site(result) and _has_title(stem, result.looked_up.name)]
+        if len(named) != 1 or not self.__fits(named[0]):
+            return None
+
+        for result in matches:
+            words = _words(result.looked_up.name)
+            if result is not named[0] and (not words or len(words & _words(stem)) * 2 >= len(words) or (result.site_match and result.date_match)):
+                return None
+
+        return named[0]
 
     def __of_the_same_runtime(self, matches: List[ComparisonResult], fitting: List[ComparisonResult]) -> Optional[ComparisonResult]:
         """

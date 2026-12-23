@@ -3,9 +3,11 @@ One scene that ThePornDB knows under several sites, each entry with the exact ph
 """
 
 import unittest
+from types import SimpleNamespace
 from typing import Optional
 
 from namer.comparison_results import ComparisonResult, ComparisonResults, LookedUpFileInfo, SceneType
+from namer.fileinfo import FileInfo
 
 
 def entry(site: str, site_match: bool, name: str = 'A Scene', date: str = '2020-01-02', distance: Optional[int] = 0, kind: SceneType = SceneType.SCENE, name_match: float = 50.0, date_match: bool = True) -> ComparisonResult:
@@ -69,6 +71,39 @@ class PhashOfAnotherScene(unittest.TestCase):
 
     def test_a_match_by_name_alone_stays_undecided(self):
         self.assertIsNone(self.found(entry('Site', True, name='Named', name_match=90.0), entry('Site', True, name='Other', name_match=96.0, distance=None)))
+
+
+class NamedAnywhereInTheFileName(unittest.TestCase):
+    """Site and title are in the file name, but it was not read right"""
+
+    STEM = 'vrconk..Nia.Nacci.-..Bye.Bye.Mister.American.Pie..01.07.19..Oculus.6k'
+
+    def entry(self, site: str, name: str, duration: Optional[int] = 2331, **more) -> ComparisonResult:
+        result = entry(site, more.pop('site_match', False), name=name, name_match=22.5, date_match=more.pop('date_match', False), **more)
+        result.looked_up.duration = duration
+        return result
+
+    def found(self, *results: ComparisonResult, stem: str = STEM) -> Optional[str]:
+        info = FileInfo()
+        info.source_file_stem = stem
+        info.site, info.date, info.name = 'vrconk..Nia.Nacci.-..Bye.Bye.Mister.American.Pie', '2001-07-19', 'Oculus'
+        info.hashes = SimpleNamespace(duration=2331)
+        match = ComparisonResults(list(results), info).get_match()
+        return match.looked_up.site if match else None
+
+    def test_the_only_one_named(self):
+        named, other = self.entry('VRConk', 'Bye Bye Mister American Pie'), self.entry('VR3000', 'The Bookworm')
+        self.assertEqual(self.found(named, other), 'VRConk')
+        self.assertEqual(self.found(other, named), 'VRConk')
+
+    def test_left_to_the_user(self):
+        named, other = self.entry('VRConk', 'Bye Bye Mister American Pie'), self.entry('VR3000', 'The Bookworm')
+        self.assertIsNone(self.found(named, other, stem='Nia.Nacci.Bye.Bye.Mister.American.Pie'), 'no site')
+        self.assertIsNone(self.found(named, other, stem='vrconk.Nia.Nacci.01.07.19'), 'no title')
+        self.assertIsNone(self.found(named, self.entry('VR3000', 'American Pie')), 'similar title')
+        self.assertIsNone(self.found(named, self.entry('VR3000', '')), 'no title to compare')
+        self.assertIsNone(self.found(named, self.entry('VR3000', 'The Bookworm', site_match=True, date_match=True)), 'site and date of the other')
+        self.assertIsNone(self.found(self.entry('VRConk', 'Bye Bye Mister American Pie', duration=None), self.entry('VR3000', 'The Bookworm', duration=None)), 'no runtime')
 
 
 if __name__ == '__main__':

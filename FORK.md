@@ -216,6 +216,9 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
   the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
   site, date and title in the file name are those of another match.
+- **File names that are not read right** (`vrconk..Performer.-..Title..01.07.19..Oculus.6k`): of several scenes with the exact
+  phash the only one whose site and title are anywhere in the file name is taken, if it has the runtime of the file and the
+  titles of the others are far from the file name.
 - **Movies downloaded again:** the phash of a movie already known by size and oshash is taken from the database, whatever
   its name (a quarter of all phash time in one real log). If it does not lead to a match, it is calculated anew.
 - **Read errors:** when the disk or network share failed in the middle of a conversion, ffmpeg still reported success and
