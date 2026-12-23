@@ -26,7 +26,7 @@ from namer.database import search_content_in_database, search_file_in_database, 
 from namer.ffmpeg import FFProbeResults
 from namer.fileinfo import FileInfo
 from namer.http import Http
-from namer.metadataapi import get_complete_metadataapi_net_fileinfo, get_image, get_trailer, match, share_hash
+from namer.metadataapi import get_complete_metadataapi_net_fileinfo, get_image, get_trailer, label_if_title_is_shared, match, share_hash
 from namer.moviexml import parse_movie_xml_file, write_nfo
 from namer.mutagen import TAGGABLE_SUFFIXES, update_mp4_file
 from namer.name_formatter import PartialFormatter
@@ -277,6 +277,7 @@ def process_file(command: Command) -> Optional[Command]:
                 if refuse_pack(command):
                     return None
 
+                label_if_title_is_shared(new_metadata, command.config)
                 target = move_to_final_location(command, new_metadata)
                 if target.kept_existing:
                     # preserve_duplicates is off and the file already there is better: it is tagged already

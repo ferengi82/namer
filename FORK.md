@@ -216,6 +216,11 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
 - **Runtime decides between several matches:** when several scenes match and the rules above do not decide, the only one with
   the runtime of the file (2 seconds tolerance) is taken. It stays undecided when several of them have that runtime, or when
   site, date and title in the file name are those of another match.
+- **Scenes of one movie with the same name:** ThePornDB has many with one site, date and title (936 such groups in the logs of one
+  user), they ended up as `Title`, `Title(1)`, `Title(2)`. After a movie is assigned its title is searched once more (one
+  request); if the site has another scene of that title and date, performers and scene number follow the title in the file
+  name: `Site - 2012-06-12 - Title - Performer [38769].mp4`. All other names stay as they were. With `preserve_duplicates` off
+  a copy that got its name before is still recognized, by runtime and phash.
 - **File names that are not read right** (`vrconk..Performer.-..Title..01.07.19..Oculus.6k`): of several scenes with the exact
   phash the only one whose site and title are anywhere in the file name is taken, if it has the runtime of the file and the
   titles of the others are far from the file name.

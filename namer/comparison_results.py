@@ -242,6 +242,11 @@ class LookedUpFileInfo:
     """
     Should the source site provide it, the id for the site.
     """
+    scene_label: Optional[str] = None
+    """
+    Who is in the scene and its number, 'Performer [38769]', if other scenes have the same site, date and title: put
+    behind the title in the file name.
+    """
     is_collected: bool = False
     """
     Indicates if the current user has marked this video as part of their collection.
@@ -252,6 +257,15 @@ class LookedUpFileInfo:
         self.tags = []
         self.hashes = []
         self.original_parsed_filename = FileInfo()
+
+    def label_scene(self):
+        """
+        Sets scene_label. Women are named if there are any, three at most, and none that the title has already.
+        """
+        women = [performer.name for performer in self.performers if performer.name and performer.role == 'Female']
+        names = women or [performer.name for performer in self.performers if performer.name]
+        names = [name for name in names if not _words(name) <= _words(self.name)][:3]
+        self.scene_label = ' '.join(filter(None, [', '.join(names), f'[{self.external_id}]' if self.external_id else None])) or None
 
     def as_dict(self, config: NamerConfig):
         """
@@ -282,7 +296,7 @@ class LookedUpFileInfo:
             'date': self.date,
             'year': self.date[0:4] if self.date else None,
             'description': self.description,
-            'name': self.name,
+            'name': f'{self.name} - {self.scene_label}' if self.name and self.scene_label else self.name,
             'site': self.site.replace(' ', '') if self.site else None,
             'full_site': self.site,
             'parent': self.parent.replace(' ', '') if self.parent else None,

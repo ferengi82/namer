@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from platform import system
@@ -342,9 +343,10 @@ def _larger_of_the_same_kind(selected: Path, copies: List[Path], config: NamerCo
     return largest
 
 
-def _other_pictures(movie: str, phash: Optional[PerceptualHash], config: NamerConfig) -> bool:
+def _other_pictures(movie: str, phash: Optional[PerceptualHash], config: NamerConfig, unknown: bool = False) -> bool:
     """
     Whether the movie shows something else than the phash, two encodes of a scene differ by some bits of 64 only.
+    unknown is the answer if the movie has no phash.
     """
     if not phash:
         return False
@@ -352,15 +354,16 @@ def _other_pictures(movie: str, phash: Optional[PerceptualHash], config: NamerCo
     from namer.namer import calculate_phash  # it imports this module
 
     other = calculate_phash(Path(movie), config)
-    return bool(other and other.phash - phash.phash > OTHER_PICTURES)
+    return other.phash - phash.phash > OTHER_PICTURES if other else unknown
 
 
-def _copies_of(new: str, movies: List[str], config: NamerConfig, phash: Optional[PerceptualHash] = None) -> List[str]:
+def _copies_of(new: str, movies: List[str], config: NamerConfig, phash: Optional[PerceptualHash] = None, unlabelled: Sequence[str] = ()) -> List[str]:
     """
     The movies of the same name that are copies of the new one (itself included), told by the runtime and, as the others
     get deleted, by the phash of the new one if it is known. The others are
     other scenes: ThePornDB has many that share site, date and title (the parts of a movie). The longest one was kept,
     all others deleted as if they were cut off. The same for those that cannot be read: nothing is known about them.
+    Those of unlabelled may well be another scene of that title: no copy without a phash.
     """
 
     def runtime(movie: str) -> float:
@@ -374,7 +377,7 @@ def _copies_of(new: str, movies: List[str], config: NamerConfig, phash: Optional
     for movie in movies:
         seconds = wanted if movie == new else runtime(movie)
         if movie == new or (wanted and seconds and abs(seconds - wanted) <= DURATION_TOLERANCE_SECONDS):
-            if movie != new and _other_pictures(movie, phash, config):
+            if movie != new and _other_pictures(movie, phash, config, movie in unlabelled):
                 logger.info('Kept beside {}, not a copy of it: other pictures: {}', new, movie)
             else:
                 copies.append(movie)
@@ -382,6 +385,21 @@ def _copies_of(new: str, movies: List[str], config: NamerConfig, phash: Optional
             logger.info('Kept beside {}, not a copy of it: {:.0f} and {:.0f} seconds: {}', new, wanted, seconds, movie)
 
     return copies
+
+
+def _unlabelled(metadata: LookedUpFileInfo, name_template: str, target_dir: Path, config: NamerConfig) -> List[str]:
+    """
+    The movies that have the name of this one without its scene_label.
+    """
+    plain = copy(metadata)
+    plain.scene_label = None
+    found: List[str] = []
+    while True:
+        movie = (target_dir / plain.new_file_name(name_template, config, f'({len(found)})')).resolve()
+        if not movie.exists() or str(movie) in found:
+            return found
+
+        found.append(str(movie))
 
 
 def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> Command:
@@ -432,7 +450,13 @@ def move_to_final_location(command: Command, new_metadata: LookedUpFileInfo) -> 
 
     # Now that all files are in place we'll see if we intend to minimize duplicates
     if not command.config.preserve_duplicates:
-        movies = _copies_of(str(movie_name), movies, command.config, command.parsed_file.hashes if command.parsed_file else None)
+        unlabelled: List[str] = []
+        if new_metadata.scene_label and command.parsed_file and command.parsed_file.hashes:
+            # a copy from before the scenes of this title were labelled: the pictures have to tell, not the runtime alone
+            unlabelled = _unlabelled(new_metadata, name_template, target_dir, command.config)
+            movies += unlabelled
+
+        movies = _copies_of(str(movie_name), movies, command.config, command.parsed_file.hashes if command.parsed_file else None, unlabelled)
 
     if not command.config.preserve_duplicates and len(movies) > 1:
         # the best one gets the first name any of the copies has

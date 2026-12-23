@@ -25,7 +25,7 @@ from rapidfuzz import utils
 from unidecode import unidecode
 
 from namer.command import Command, get_inplace_name_template_by_type, make_command, set_permissions
-from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, Performer, SceneHash, SceneType
+from namer.comparison_results import ComparisonResult, ComparisonResults, HashType, LookedUpFileInfo, Performer, SceneHash, SceneType, _plain
 from namer.configuration import NamerConfig
 from namer.configuration_utils import default_config, verify_configuration
 from namer.fileinfo import FileInfo
@@ -645,6 +645,29 @@ def match(file_name_parts: Optional[FileInfo], namer_config: NamerConfig, phash:
                 best.looked_up = file_infos
 
     return found
+
+
+@logger.catch
+def label_if_title_is_shared(metadata: LookedUpFileInfo, config: NamerConfig):
+    """
+    The scenes of a movie often have one title and date at ThePornDB, nothing in the file name told them apart. If the site
+    has another scene of that title and date, performers and number of the scene go into the file name.
+    """
+    metadata.scene_label = None
+    if not (metadata.uuid or '').startswith('scenes/') or not (metadata.site and metadata.date and metadata.name and metadata.external_id):
+        return
+
+    url = __build_url(config, metadata.site, metadata.date, metadata.name, scene_type=SceneType.SCENE)
+    response = __request_response_json_object(url, config) if url else None
+    scenes = (orjson.loads(response).get('data') if response and response.strip() else None) or []
+    wanted = (_plain(metadata.site), metadata.date, _plain(metadata.name))
+    for scene in scenes if isinstance(scenes, list) else []:
+        found = (_plain((scene.get('site') or {}).get('name')), scene.get('date'), _plain(scene.get('title')))
+        # one entered twice has the same number
+        if found == wanted and scene.get('external_id') and str(scene['external_id']) != str(metadata.external_id):
+            metadata.label_scene()
+            logger.info('Several scenes are named {} - {} - {}, this one is {}', metadata.site, metadata.date, metadata.name, metadata.scene_label)
+            return
 
 
 def toggle_collected(metadata: LookedUpFileInfo, config: NamerConfig):
