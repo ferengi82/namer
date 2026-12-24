@@ -302,12 +302,17 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   than 2 s; failed rows are coloured green/red by whether the duration matches the best scene.
 - **Instance name:** with the environment variable `NAMER_INSTANCE_NAME` set (e.g. to the container name), it is
   shown at the right end of the navigation bar and in the page title, to tell several instances apart.
+- **Stash** (`[stash]`): every finished movie is added to a Stash server and filled with title, studio, performers, tags
+  and cover of the very scene namer assigned (by its ThePornDB id, by fingerprint only if there is none; phashes are not
+  unique). Stash works its jobs off one by one, so namer notes the movies in `namer_stash.json` (`database_path`) and
+  the watchdog follows them up; restarts and outages lose nothing. The path has to be the same for both, inside a library.
 
 ## Configuration
 
 - `retry_time` also accepts `disabled` and `weekly [DAY] HH:MM`; unknown syntax fails loudly at start.
 - New keys, all with defaults, so existing configs keep working: `[namer]` `requests_per_10_seconds`,
-  `requests_per_minute`, `rate_limit_file`, `preferred_studios`; `[watchdog]` `watch_poll_seconds`.
+  `requests_per_minute`, `rate_limit_file`, `preferred_studios`; `[watchdog]` `watch_poll_seconds`; `[stash]` `stash_enabled`, `stash_url`,
+  `stash_api_key`, `stash_tpdb_endpoint`.
 - Environment variable `NAMER_INSTANCE_NAME` (optional): name shown in the web UI.
 
 ## Build / CI

@@ -30,6 +30,7 @@ from namer.metadataapi import get_complete_metadataapi_net_fileinfo, get_image, 
 from namer.moviexml import parse_movie_xml_file, write_nfo
 from namer.mutagen import TAGGABLE_SUFFIXES, update_mp4_file
 from namer.name_formatter import PartialFormatter
+from namer.stash import add_to_stash
 from namer.videophash import PerceptualHash, return_perceptual_hash
 from namer.videophash.videophash import is_mpeg_container
 
@@ -288,6 +289,7 @@ def process_file(command: Command) -> Optional[Command]:
                 remember_phash(target.target_movie_file, phash, command.config)
                 add_extra_artifacts(target.target_movie_file, new_metadata, search_results, phash, command.config)
                 send_webhook_notification(target.target_movie_file, command.config)
+                add_to_stash(target.target_movie_file, new_metadata, command.config)
                 logger.success('Done processing file: {}, moved to {}', command.target_movie_file, target.target_movie_file)
                 return target
         elif command.inplace is False:

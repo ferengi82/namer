@@ -351,3 +351,17 @@ webhook_enabled = False
 
 # URL to send HTTP POST notification to when a file is successfully renamed
 webhook_url =
+
+[stash]
+# Add every finished movie to a Stash server (https://stashapp.cc), with title, studio, performers, tags and cover of the
+# very scene namer assigned it to. Stash has to see the movies under the same path as namer, in one of its libraries.
+stash_enabled = False
+
+# Address of the Stash server, e.g. http://localhost:9999
+stash_url =
+
+# Only needed if Stash asks for a login: Settings > Security > API Key
+stash_api_key =
+
+# ThePornDB as it is entered in Stash: Settings > Metadata Providers > Stash-box Endpoints
+stash_tpdb_endpoint = https://theporndb.net/graphql

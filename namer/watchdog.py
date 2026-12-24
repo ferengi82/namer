@@ -26,6 +26,7 @@ from watchdog.observers.api import BaseObserver
 from watchdog.observers.polling import PollingEmitter
 from watchdog.utils.dirsnapshot import DirectorySnapshot
 
+from namer import stash
 from namer.command import Command, free_path, gather_target_files_from_dir, is_interesting_movie, is_movie_of_ignored_format, is_nameless, is_pack, is_relative_to, make_command_relative_to, move_command_files, move_file
 from namer.configuration import NamerConfig
 from namer.configuration_utils import verify_configuration
@@ -891,4 +892,6 @@ def main(config: NamerConfig):
     watcher = create_watcher(config)
     if left_over:
         Thread(target=delete_abandoned_parts, args=(left_over,), daemon=True).start()
+    if config.stash_enabled and config.stash_url:
+        Thread(target=stash.run, args=(config, STOPPING), daemon=True).start()
     watcher.run()

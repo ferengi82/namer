@@ -511,6 +511,26 @@ class NamerConfig:
     URL to send HTTP POST notification to when a file is successfully renamed
     """
 
+    stash_enabled: bool = False
+    """
+    Add finished movies to a Stash server, with the data of the scene they were assigned to
+    """
+
+    stash_url: str = ''
+    """
+    Address of the Stash server, e.g. http://localhost:9999. It has to see the movies under the same path as namer.
+    """
+
+    stash_api_key: str = ''
+    """
+    API key of the Stash server, only needed if it asks for a login
+    """
+
+    stash_tpdb_endpoint: str = 'https://theporndb.net/graphql'
+    """
+    ThePornDB as it is entered in Stash under Settings > Metadata Providers > Stash-box Endpoints
+    """
+
     cache_session: Optional[CachedLimiterSession] = None
     """
     If use_requests_cache is true this http.session will be constructed and used for requests to TPDB.
@@ -676,6 +696,12 @@ class NamerConfig:
             'Webhook Config': {
                 'webhook_enabled': self.webhook_enabled,
                 'webhook_url': self.webhook_url,
+            },
+            'Stash Config': {
+                'stash_enabled': self.stash_enabled,
+                'stash_url': self.stash_url,
+                'stash_api_key': None if not self.stash_api_key else '*' * 8,
+                'stash_tpdb_endpoint': self.stash_tpdb_endpoint,
             },
         }
 
