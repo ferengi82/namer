@@ -5,6 +5,7 @@ Stash works its jobs off one after the other, so a scan may start hours later. P
 movies are noted in a file, which survives a restart, and a thread of the watchdog follows them up.
 """
 
+import contextlib
 import json
 import os
 import time
@@ -22,6 +23,7 @@ from namer.configuration import NamerConfig
 POLL_SECONDS = 30
 MAX_SCANS = 3
 MAX_TRIES = 48  # with at most an hour between them: about two days
+WATCH_SECONDS = 24 * 3600  # a movie renamed within that time after it was added is scanned again, Stash then follows it
 _LOCK = RLock()
 
 SCAN_OPTIONS = ('rescan', 'scanGenerateCovers', 'scanGeneratePreviews', 'scanGenerateImagePreviews', 'scanGenerateSprites', 'scanGeneratePhashes', 'scanGenerateImagePhashes', 'scanGenerateThumbnails', 'scanGenerateClipPreviews')
@@ -183,6 +185,24 @@ def _save(config: NamerConfig, entry: dict, done: bool = False):
     _change(config, change)
 
 
+def _state(file: Path) -> List[int]:
+    stat = file.stat()
+    return [stat.st_size, stat.st_mtime_ns]
+
+
+def _renamed(entry: dict) -> Optional[Path]:
+    """The file of entry under a new name in the same directory: other programs may rename it before Stash scans it"""
+    if not entry.get('state'):
+        return None
+    path, found = Path(entry['path']), []
+    if path.parent.is_dir():
+        for file in path.parent.iterdir():
+            with contextlib.suppress(OSError):  # taken away meanwhile
+                if file.suffix.lower() == path.suffix.lower() and _state(file) == entry['state'] and file.is_file():
+                    found.append(file)
+    return found[0] if len(found) == 1 else None
+
+
 def add_to_stash(video_file: Path, metadata: Optional[LookedUpFileInfo], config: NamerConfig):
     """Notes a finished movie for Stash. A failure here never harms the movie."""
     if not config.stash_enabled or not config.stash_url:
@@ -195,6 +215,7 @@ def add_to_stash(video_file: Path, metadata: Optional[LookedUpFileInfo], config:
     guid = metadata.guid if metadata and (metadata.uuid or '').startswith(('scenes/', 'jav/', 'javs/')) else None
     entry = {'path': str(video_file), 'guid': guid, 'added': time.time()}
     try:
+        entry['state'] = _state(video_file)
         _change(config, lambda entries: [other for other in entries if other['path'] != entry['path']] + [entry])
     except OSError as error:
         logger.error('Stash: could not note {}: {}', video_file, error)
@@ -215,8 +236,19 @@ def follow_up(config: NamerConfig):
     for entry in entries:
         path = entry['path']
         if not Path(path).is_file():
-            logger.info('Stash: {} is gone, not added', path)
+            renamed = _renamed(entry)
             _save(config, entry, done=True)
+            if renamed is None:
+                logger.log('INFO' if entry.get('filled') else 'WARNING', 'Stash: {} is gone{}', path, '' if entry.get('filled') else ', not added')
+                continue
+            logger.info('Stash: {} is now {}', path, renamed.name)
+            path = str(renamed)
+            entry = {**{key: entry.get(key) for key in ('guid', 'added', 'state')}, 'path': path}
+            _change(config, lambda others, new=entry: [other for other in others if other['path'] != new['path']] + [new])
+
+        if entry.get('filled'):
+            if now - entry['filled'] > WATCH_SECONDS:
+                _save(config, entry, done=True)
             continue
 
         try:
@@ -239,7 +271,7 @@ def follow_up(config: NamerConfig):
                 continue
 
             _fill_in(stash, scene, entry)
-            _save(config, entry, done=True)
+            _save(config, {**entry, 'filled': time.time()})
         except StashError as error:
             tries = entry['tries'] = entry.get('tries', 0) + 1
             if tries >= MAX_TRIES:

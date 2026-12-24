@@ -3,6 +3,7 @@ Finished movies are added to a Stash server, which is played here by FakeStash.
 """
 
 import json
+import os
 import re
 import tempfile
 import time
@@ -94,7 +95,7 @@ class StashTest(unittest.TestCase):
         stash.add_to_stash(movie or self.movie, info, self.config)
 
     def pending(self):
-        return stash._read(self.config)
+        return [entry for entry in stash._read(self.config) if not entry.get('filled')]
 
     def in_stash(self, **more):
         self.server.scenes = [{'id': '0', 'files': [{'path': 'another'}], 'stash_ids': [], 'tags': [], 'performers': []}, {'id': '1', 'files': [{'path': str(self.movie)}], 'stash_ids': [], 'tags': [], 'performers': [], **more}]
@@ -115,10 +116,55 @@ class StashTest(unittest.TestCase):
         for name, added in (('0-studio/Site', True), ('0-studio_av1', True), ('0-studio_other', False), ('0-vr_studio/Site', False), ('.', False)):
             with self.subTest(name):
                 stash._change(self.config, lambda _: [])
-                self.add(movie=self.dir / name / 'movie.mp4')
+                movie = self.dir / name / 'movie.mp4'
+                movie.parent.mkdir(parents=True, exist_ok=True)
+                movie.write_bytes(b'movie')
+                self.add(movie=movie)
                 self.assertEqual(len(self.pending()), int(added))
         self.assertEqual(to_path_list(from_path_list(self.config.stash_dirs)), self.config.stash_dirs)
         self.assertEqual((to_path_list(''), to_path_list(None)), ([], []))
+
+    def test_renamed_by_another_program(self):
+        self.add()
+        self.follow_up()
+        (self.dir / 'another.mp4').write_bytes(b'other movie')
+        self.movie = self.movie.rename(self.dir / '[a] Site - 2012-06-12 - A Title [site-1].mp4')
+        self.follow_up()
+        self.assertEqual([scan['paths'] for scan in self.server.scans][1:], [[str(self.movie)]])
+        self.in_stash()
+        self.server.found = [scene_data()]
+        self.follow_up('1', '2')
+        self.assertEqual((self.server.searches, len(self.server.updates), self.pending()), ([{'query': 'guid-1'}], 1, []))
+
+    def test_renamed_after_it_was_added(self):
+        self.server.found = [scene_data()]
+        self.in_stash()
+        self.add()
+        self.follow_up()
+        self.follow_up('1')
+        self.follow_up()  # nothing to do while it keeps its name
+        self.assertEqual((len(self.server.updates), len(self.server.scans)), (1, 1))
+
+        self.movie = self.movie.rename(self.dir / 'renamed.mp4')
+        self.follow_up()
+        self.assertEqual(self.server.scans[1]['paths'], [str(self.movie)])
+        self.in_stash(stash_ids=[{'endpoint': TPDB, 'stash_id': 'guid-1'}])
+        self.follow_up('2')
+        self.assertEqual((len(self.server.updates), len(self.server.scans), self.pending()), (1, 2, []))
+
+        stash._change(self.config, lambda entries: [{**entry, 'filled': 1} for entry in entries])
+        self.follow_up()
+        self.assertEqual(stash._read(self.config), [])
+
+    def test_renamed_is_not_guessed(self):
+        self.add()
+        stat = self.movie.stat()
+        for name in ('one.mp4', 'two.mp4'):
+            (self.dir / name).write_bytes(b'movie')
+            os.utime(self.dir / name, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.movie.unlink()
+        self.follow_up()
+        self.assertEqual((self.pending(), self.server.scans), ([], []))
 
     def test_scene_is_filled_by_id_once_scanned(self):
         self.add()

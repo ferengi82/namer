@@ -306,7 +306,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   and cover of the very scene namer assigned (by its ThePornDB id, by fingerprint only if there is none; phashes are not
   unique). Stash works its jobs off one by one, so namer notes the movies in `namer_stash.json` (`database_path`) and
   the watchdog follows them up; restarts and outages lose nothing. The path has to be the same for both, inside a library.
-  `stash_dirs` limits it to some directories.
+  `stash_dirs` limits it to some directories. A movie that another program renames, before or up to a
+  day after it was added, is found again and scanned under its new name.
 
 ## Configuration
 
