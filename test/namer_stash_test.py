@@ -15,6 +15,7 @@ import requests
 
 from namer import stash
 from namer.comparison_results import LookedUpFileInfo
+from namer.configuration_utils import from_path_list, to_path_list
 from namer.namer import main
 from test.utils import environment, new_ea, sample_config
 
@@ -108,6 +109,16 @@ class StashTest(unittest.TestCase):
             self.config.stash_enabled, self.config.stash_url = enabled, url
             self.add()
             self.assertEqual(self.pending(), [])
+
+    def test_only_in_stash_dirs(self):
+        self.config.stash_dirs = to_path_list(f'{self.dir / "0-studio"}, {self.dir / "0-studio_av1"},')
+        for name, added in (('0-studio/Site', True), ('0-studio_av1', True), ('0-studio_other', False), ('0-vr_studio/Site', False), ('.', False)):
+            with self.subTest(name):
+                stash._change(self.config, lambda _: [])
+                self.add(movie=self.dir / name / 'movie.mp4')
+                self.assertEqual(len(self.pending()), int(added))
+        self.assertEqual(to_path_list(from_path_list(self.config.stash_dirs)), self.config.stash_dirs)
+        self.assertEqual((to_path_list(''), to_path_list(None)), ([], []))
 
     def test_scene_is_filled_by_id_once_scanned(self):
         self.add()

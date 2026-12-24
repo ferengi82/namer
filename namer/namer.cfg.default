@@ -365,3 +365,7 @@ stash_api_key =
 
 # ThePornDB as it is entered in Stash: Settings > Metadata Providers > Stash-box Endpoints
 stash_tpdb_endpoint = https://theporndb.net/graphql
+
+# Only movies that end up in these directories (or below) are added, a comma separated list of full paths.
+# Leave empty to add all; those outside the libraries of Stash are then reported as errors.
+stash_dirs =

@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 from loguru import logger
 
+from namer.command import is_relative_to
 from namer.comparison_results import LookedUpFileInfo
 from namer.configuration import NamerConfig
 
@@ -185,6 +186,9 @@ def _save(config: NamerConfig, entry: dict, done: bool = False):
 def add_to_stash(video_file: Path, metadata: Optional[LookedUpFileInfo], config: NamerConfig):
     """Notes a finished movie for Stash. A failure here never harms the movie."""
     if not config.stash_enabled or not config.stash_url:
+        return
+    if config.stash_dirs and not any(is_relative_to(video_file, directory) for directory in config.stash_dirs):
+        logger.debug('Stash: {} is in none of the stash_dirs, not added', video_file)
         return
 
     # the stash-box of ThePornDB only knows scenes by their id

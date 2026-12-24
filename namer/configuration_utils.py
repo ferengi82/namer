@@ -231,6 +231,14 @@ def from_path(value: Optional[Path]) -> str:
     return str(value) if value else ''
 
 
+def to_path_list(value: Optional[str]) -> List[Path]:
+    return [Path(x.strip()).resolve() for x in value.split(',') if x.strip()] if value else []
+
+
+def from_path_list(value: Optional[List[Path]]) -> str:
+    return ', '.join(str(x) for x in value) if value else ''
+
+
 def to_regex_list(value: Optional[str]) -> List[Pattern]:
     return [re.compile(x.strip()) for x in value.split(',') if x.strip()] if value else []
 
@@ -370,6 +378,7 @@ field_info: Dict[str, Tuple[str, Optional[Callable[[Optional[str]], Any]], Optio
     'stash_url': ('stash', None, None),
     'stash_api_key': ('stash', None, None),
     'stash_tpdb_endpoint': ('stash', None, None),
+    'stash_dirs': ('stash', to_path_list, from_path_list),
     'debug': ('watchdog', to_bool, from_bool),
     'console_format': ('watchdog', None, None),
     'manual_mode': ('watchdog', to_bool, from_bool),

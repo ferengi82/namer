@@ -531,6 +531,11 @@ class NamerConfig:
     ThePornDB as it is entered in Stash under Settings > Metadata Providers > Stash-box Endpoints
     """
 
+    stash_dirs: Sequence[Path] = ()
+    """
+    Only movies in these directories are added to Stash, all if there is none
+    """
+
     cache_session: Optional[CachedLimiterSession] = None
     """
     If use_requests_cache is true this http.session will be constructed and used for requests to TPDB.
@@ -702,6 +707,7 @@ class NamerConfig:
                 'stash_url': self.stash_url,
                 'stash_api_key': None if not self.stash_api_key else '*' * 8,
                 'stash_tpdb_endpoint': self.stash_tpdb_endpoint,
+                'stash_dirs': [str(directory) for directory in self.stash_dirs],
             },
         }
 

@@ -306,13 +306,14 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   and cover of the very scene namer assigned (by its ThePornDB id, by fingerprint only if there is none; phashes are not
   unique). Stash works its jobs off one by one, so namer notes the movies in `namer_stash.json` (`database_path`) and
   the watchdog follows them up; restarts and outages lose nothing. The path has to be the same for both, inside a library.
+  `stash_dirs` limits it to some directories.
 
 ## Configuration
 
 - `retry_time` also accepts `disabled` and `weekly [DAY] HH:MM`; unknown syntax fails loudly at start.
 - New keys, all with defaults, so existing configs keep working: `[namer]` `requests_per_10_seconds`,
   `requests_per_minute`, `rate_limit_file`, `preferred_studios`; `[watchdog]` `watch_poll_seconds`; `[stash]` `stash_enabled`, `stash_url`,
-  `stash_api_key`, `stash_tpdb_endpoint`.
+  `stash_api_key`, `stash_tpdb_endpoint`, `stash_dirs`.
 - Environment variable `NAMER_INSTANCE_NAME` (optional): name shown in the web UI.
 
 ## Build / CI
