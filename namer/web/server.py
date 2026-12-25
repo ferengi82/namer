@@ -23,7 +23,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from namer.configuration import NamerConfig
 from namer.configuration_utils import from_str_list_lower
 from namer.videophash import ImageHash
-from namer.web.routes import api, stream, web
+from namer.web.routes import api, review, stream, web
+from namer.web.stills import Stills
 
 
 # A paused video keeps its thread until the browser goes on or closes it. With waitress' 4 threads, as many paused
@@ -184,18 +185,29 @@ class GenericWebServer:
 class NamerWebServer(GenericWebServer):
     __namer_config: NamerConfig
     __command_queue: Queue
+    __stills: Stills
 
     def __init__(self, namer_config: NamerConfig, command_queue: Queue):
         self.__namer_config = namer_config
         self.__command_queue = command_queue
+        self.__stills = Stills(namer_config)
         webroot = '/' if not self.__namer_config.web_root else self.__namer_config.web_root
         blueprints = [
             web.get_routes(self.__namer_config, self.__command_queue),
             api.get_routes(self.__namer_config, self.__command_queue),
             stream.get_routes(self.__namer_config),
+            review.get_routes(self.__namer_config, self.__stills),
         ]
 
         super().__init__(self.__namer_config.host, self.__namer_config.port, webroot, blueprints)
+
+    def start(self):
+        super().start()
+        self.__stills.keep_clean()
+
+    def stop(self):
+        self.__stills.stop()
+        super().stop()
 
 
 class CustomJSONProvider(JSONProvider):

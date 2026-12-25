@@ -60,8 +60,10 @@ it only serves the filter. Then the browser sends the marks one after the other 
 
 `namer/web/review.py`, new, separate from `actions.py`:
 
-- `review_page(config, page, per_page, sort, query, files)`: the movies of one page and the total. Uses the list and the
-  cached log summaries of `get_failed_files`; reads the full logs only for the movies of this page.
+- `review_page(config, listing, page, per_page, sort, query, show, marks, fresh)`: the movies of one page and the total.
+  Reads the full logs only for the movies of this page.
+- `FailedList`: the result of `get_failed_files`, kept between pages since it takes 5 s for 6,000 movies. Read again when
+  the page is opened, and in the background once it is a minute old. Files shown or marked are looked at each time.
 - `candidates(log, duration)`: the ordered, distinct candidates. No access to files or network.
 
 `namer/web/stills.py`, new:
@@ -69,7 +71,7 @@ it only serves the filter. Then the browser sends the marks one after the other 
 - `Stills(config)` with `request(files)`, `get(file, number)` and `clean_up()`.
 - `request` replaces the waiting movies with those of the page just opened, top to bottom. Two workers, one movie each;
   a movie already begun is finished.
-- Each still comes from the existing `FFMpeg.extract_screenshot`, 320 pixels wide, saved as JPEG.
+- Each still comes from the existing `FFMpeg.extract_screenshot`, 640 pixels wide (they can be enlarged), saved as JPEG.
 - Stored in `<database_path>/stills/`, in a directory named after a hash of relative path, size, modification time and `review_stills`. A
   changed movie or count thus gets new stills. Written to a temporary name first, then renamed.
 - A still that cannot be read is marked as failed and not tried again until the program restarts.
@@ -83,9 +85,11 @@ Routes, next to the existing ones:
 |---|---|
 | `GET /review` | the page |
 | `POST /api/v1/review` | movies and candidates of one page; also calls `Stills.request` |
+| `POST /api/v1/review_search` | scenes for one movie, by name or phash |
+| `POST /api/v1/stills` | which stills of the movies are there, one request for the whole page |
 | `GET /api/v1/still?file=&number=` | 200 JPEG, 202 not ready yet, 404 not available |
 
-The filter by marks is known to the browser only. It sends the marked file names with the request to `/api/v1/review`.
+The filter by marks is known to the browser only. It sends the marks (file, size, kind) with the request to `/api/v1/review`.
 
 The browser asks for stills that are not ready again every 2 seconds, only for movies on the current page, and shows a
 placeholder until then.

@@ -370,6 +370,7 @@ field_info: Dict[str, Tuple[str, Optional[Callable[[Optional[str]], Any]], Optio
     'host': ('watchdog', None, None),
     'web_root': ('watchdog', None, None),
     'allow_delete_files': ('watchdog', to_bool, from_bool),
+    'review_stills': ('watchdog', to_int, from_int),
     'add_columns_from_log': ('watchdog', to_bool, from_bool),
     'add_complete_column': ('watchdog', to_bool, from_bool),
     'webhook_enabled': ('webhook', to_bool, from_bool),

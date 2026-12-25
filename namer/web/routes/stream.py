@@ -17,6 +17,7 @@ from loguru import logger
 
 from namer.configuration import NamerConfig
 from namer.ffmpeg import EVEN_SIZE_FILTER, HEVC_TAG, FFProbeResults, FFProbeStream
+from namer.web.paths import resolve_failed_file
 
 
 # only answers for streams made by ffmpeg carry it: seconds of the whole movie
@@ -97,42 +98,6 @@ def _plays_natively(suffix: str, probe: Optional[FFProbeResults], reencode: Abst
     return all(_browser_decodes(stream, allowed) for stream in streams)
 
 
-def _resolve_requested_file(file_param: str, config: NamerConfig) -> Path:
-    """
-    Validate the ``file`` query parameter and return an absolute, resolved
-    path that is guaranteed to live inside ``config.failed_dir``.
-
-    Rejects absolute paths, backslashes, directory traversal, symlink escapes,
-    and non-file targets with an HTTP error.
-    """
-    if not file_param:
-        abort(400)
-
-    # Reject backslashes to avoid Windows-style escapes sneaking past.
-    if '\\' in file_param:
-        abort(400)
-
-    candidate = Path(file_param)
-    if candidate.is_absolute():
-        abort(403)
-
-    failed_root = config.failed_dir.resolve()
-    try:
-        requested = (failed_root / candidate).resolve()
-    except (OSError, RuntimeError):
-        abort(400)
-
-    # ``resolve()`` follows symlinks; ``is_relative_to`` on the resolved path
-    # catches both ``..`` traversal and symlink escapes out of failed_dir.
-    if not requested.is_relative_to(failed_root):
-        abort(403)
-
-    if not requested.is_file():
-        abort(404)
-
-    return requested
-
-
 def _iter_ffmpeg_output(ffmpeg_cmd: str, source: Path, start_seconds: float = 0.0, probe: Optional[FFProbeResults] = None, reencode: AbstractSet[str] = frozenset()) -> Iterator[bytes]:
     """
     Spawn ffmpeg as a subprocess and yield its stdout bytes as a remuxed
@@ -188,7 +153,7 @@ def get_routes(config: NamerConfig) -> Blueprint:
         if file_param is None:
             abort(400)
 
-        requested = _resolve_requested_file(file_param, config)
+        requested = resolve_failed_file(file_param, config)
 
         suffix = requested.suffix.lower()
         native_container = suffix in _NATIVE_BROWSER_EXTS

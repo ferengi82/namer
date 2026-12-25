@@ -195,6 +195,7 @@ def metadataapi_responses_to_webui_response(responses: Dict, config: NamerConfig
                     'name': scene_data.name,
                     'date': scene_data.date,
                     'poster_url': scene_data.poster_url,
+                    'background_url': scene_data.background_url,
                     'site': scene_data.site,
                     'network': scene_data.network,
                     'performers': scene_data.performers,

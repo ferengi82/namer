@@ -325,6 +325,10 @@ web_root =
 # Allow to delete files in web interface
 allow_delete_files = False
 
+# Pictures of each movie on the review page of the web interface, taken when the page is opened and kept in
+# database_path. 24 at most, 0 for none
+review_stills = 8
+
 # Add columns from failed log to table in web interface
 add_columns_from_log = False
 

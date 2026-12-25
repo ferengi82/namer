@@ -1,0 +1,73 @@
+{% extends "partials/base.html" %}
+{% block title %}Review{% endblock %}
+{% set active_page = "review" %}
+{% block container %}container-fluid{% endblock %}
+{% block content %}
+    <div id="review" data-allow-delete="{{ 'true' if config.allow_delete_files else 'false' }}">
+        <div class="review-bar row g-2 align-items-center py-2">
+            <div class="col-12 col-md">
+                <input id="reviewQuery" type="search" class="form-control" placeholder="Filter by file name" aria-label="Filter by file name">
+            </div>
+            <div class="col-auto">
+                <select id="reviewShow" class="form-select" aria-label="Show">
+                    <option value="all">All</option>
+                    <option value="open">Open</option>
+                    <option value="marked">Marked</option>
+                    <option value="none">None of these</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <select id="reviewSort" class="form-select" aria-label="Sort by">
+                    <option value="match">Best match first</option>
+                    <option value="name">Name</option>
+                    <option value="date">Newest first</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <select id="reviewPerPage" class="form-select" aria-label="Movies per page">
+                    <option>10</option>
+                    <option selected>20</option>
+                    <option>50</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button id="reviewSubmit" type="button" class="btn btn-primary" disabled>Submit <span class="badge text-bg-light">0</span></button>
+            </div>
+        </div>
+        <div id="reviewErrors"></div>
+        <div id="reviewMovies" aria-live="polite"></div>
+        <div class="d-flex justify-content-center align-items-center gap-3 my-3">
+            <button id="reviewPrevious" type="button" class="btn btn-secondary" disabled>Previous</button>
+            <span id="reviewPosition"></span>
+            <button id="reviewNext" type="button" class="btn btn-secondary" disabled>Next</button>
+        </div>
+    </div>
+{% endblock %}
+{% block external %}
+    <div id="reviewConfirm" class="modal fade" tabindex="-1" aria-labelledby="reviewConfirmLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 id="reviewConfirmLabel" class="modal-title">Submit</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="reviewRenames"></p>
+                    <p id="reviewDeletes" class="text-danger fw-semibold mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button id="reviewConfirmed" type="button" class="btn btn-primary" data-bs-dismiss="modal">Submit</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="reviewPicture" class="modal fade" tabindex="-1" aria-label="Picture" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content">
+                <img class="w-100" src="data:," alt="Picture" data-bs-dismiss="modal">
+            </div>
+        </div>
+    </div>
+    {% include 'components/videoPlayerModal.html' %}
+{% endblock %}

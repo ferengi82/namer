@@ -21,7 +21,7 @@
     {% endif %}
 </head>
 <body>
-<div class="container-lg">
+<div class="{% block container %}container-lg{% endblock %}">
     <div class="card mt-2 shadow-sm">
         <div class="card-header">
             {% include 'components/navigations.html' %}

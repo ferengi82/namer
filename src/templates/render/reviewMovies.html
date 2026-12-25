@@ -1,0 +1,43 @@
+{% for movie in movies %}
+    <section class="review-movie card mb-3" data-file="{{ movie['file'] }}" data-size="{{ movie['size'] }}" data-version="{{ movie['version'] or '' }}">
+        <div class="card-body">
+            <div class="d-flex align-items-start gap-2">
+                <div class="flex-grow-1">
+                    <h6 class="mb-0 text-break">{{ movie['file'].replace('\\', '/').rpartition('/')[2] }}</h6>
+                    <small class="text-muted text-break">
+                        {% set directory = movie['file'].replace('\\', '/').rpartition('/')[0] %}
+                        {% if directory %}{{ directory }} · {% endif %}
+                        {{ movie['duration']|seconds_to_format if movie['duration'] else 'Runtime unknown' }} · {{ movie['size']|filesizeformat(binary=True) }}
+                    </small>
+                </div>
+                <button type="button" class="btn btn-sm btn-success play" data-file="{{ movie['file'] }}" data-name="{{ movie['name'] }}" title="Play">
+                    <i class="bi bi-play-fill"></i>
+                </button>
+            </div>
+            {% if stills %}
+                <div class="review-stills my-2">
+                    {% for number in range(stills) %}
+                        <div class="review-still placeholder-glow" data-number="{{ number }}"><span class="placeholder w-100 h-100"></span></div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            <div class="review-candidates mt-2">
+                {% with candidates = movie['candidates'] %}
+                    {% include 'render/reviewCandidates.html' %}
+                {% endwith %}
+            </div>
+            <form class="review-search d-flex flex-wrap gap-2 mt-3">
+                <input type="search" class="form-control form-control-sm flex-grow-1 w-auto" value="{{ movie['name'] }}" aria-label="Search for a scene">
+                <button type="submit" class="btn btn-sm btn-secondary">Search</button>
+                <button type="button" class="btn btn-sm btn-secondary phash">PHash</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary back d-none">Back to log</button>
+                <button type="button" class="btn btn-sm btn-outline-warning choice" data-choice="none" aria-pressed="false">None of these</button>
+                {% if config.allow_delete_files %}
+                    <button type="button" class="btn btn-sm btn-outline-danger choice" data-choice="delete" aria-pressed="false">Delete</button>
+                {% endif %}
+            </form>
+        </div>
+    </section>
+{% else %}
+    <p class="text-center my-4">No files found</p>
+{% endfor %}

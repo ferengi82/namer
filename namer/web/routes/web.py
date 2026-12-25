@@ -45,6 +45,16 @@ def get_routes(config: NamerConfig, command_queue: Queue) -> Blueprint:
 
         return render_template('pages/failed.html', data=data, config=config, theme=theme, user=user)
 
+    @blueprint.route('/review')
+    def review() -> str:
+        """
+        Displays failed files with pictures beside the scenes they may be.
+        """
+        theme = request.cookies.get('theme', 'auto')
+        user = get_user_info(config)
+
+        return render_template('pages/review.html', config=config, theme=theme, user=user)
+
     @blueprint.route('/queue')
     def queue() -> str:
         """

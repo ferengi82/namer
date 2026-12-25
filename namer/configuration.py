@@ -491,6 +491,11 @@ class NamerConfig:
     Allow to delete files in web interface
     """
 
+    review_stills: int = 8
+    """
+    Pictures of each movie on the review page of the web interface, 24 at most. 0 for none
+    """
+
     add_columns_from_log: bool = False
     """
     Add columns from failed log to table in web interface
@@ -691,6 +696,7 @@ class NamerConfig:
                 'host': self.host,
                 'web_root': self.web_root,
                 'allow_delete_files': self.allow_delete_files,
+                'review_stills': self.review_stills,
                 'add_columns_from_log': self.add_columns_from_log,
                 'add_complete_column': self.add_complete_column,
                 'debug': self.debug,

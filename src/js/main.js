@@ -15,6 +15,7 @@ import { escape } from 'lodash'
 
 import { Helpers } from './helpers'
 import './themes'
+import './review'
 
 window.jQuery = $
 
@@ -121,7 +122,7 @@ filesResult.on('click', '.log', function () {
   })
 })
 
-filesResult.on('click', '.play', function () {
+$('#filesResult, #review').on('click', '.play', function () {
   const file = $(this).data('file')
   const name = $(this).data('name')
   openVideoPlayer(file, name)
