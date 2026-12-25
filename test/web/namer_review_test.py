@@ -260,7 +260,7 @@ class RoutesTest(ReviewCase):
     def test_only_files_in_the_failed_dir(self):
         outside = self.dir / 'outside.mp4'
         outside.write_bytes(b'1')
-        for file, status in (('../outside.mp4', 403), (str(outside), 403), ('gone.mp4', 404), ('', 400), ('..\\outside.mp4', 400)):
+        for file, status in (('../outside.mp4', 403), (outside.as_posix(), 403), ('gone.mp4', 404), ('', 400), ('..\\outside.mp4', 400)):
             self.assertEqual(self.client.get('/api/v1/still', query_string={'file': file, 'number': 0}).status_code, status, file)
             self.assertEqual(self.client.post('/api/v1/review_search', json={'file': file, 'query': 'x'}).status_code, status, file)
 
