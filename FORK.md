@@ -301,7 +301,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   fallback). The local file duration is shown on each card and highlighted red when it differs from the scene by more
   than 2 s; failed rows are coloured green/red by whether the duration matches the best scene.
 - **Review page** (`/review`): 10, 20 or 50 failed movies per page, each with stills (`review_stills`, 8) beside the six
-  most likely scenes of its log: close phash first, then the runtime, then the name. Scenes are marked with a click, also
+  most likely scenes of its log: close phash first, then the runtime, then the name. Scenes of the
+  studio in the file name have a pale background. Scenes are marked with a click, also
   "None of these" and "Delete", and submitted together; they take the same way as from the table. The marks are kept in
   the browser and dropped when the file is gone or replaced. The stills are taken when a page is opened, two movies at
   once, and kept in `database_path`/stills until the movie is gone. The list of the files is kept for a minute: reading

@@ -22,7 +22,7 @@ from namer.comparison_results import ComparisonResult, ComparisonResults, Looked
 from namer.fileinfo import FileInfo
 from namer.web import review as review_module
 from namer.web import stills as stills_module
-from namer.web.review import FailedList, candidates, review_page
+from namer.web.review import FailedList, candidates, names_studio, review_page
 from namer.web.server import NamerWebServer
 from namer.web.stills import MISSING, READY, WAITING, Stills
 from test.utils import Wait, sample_config
@@ -68,6 +68,21 @@ class CandidatesTest(unittest.TestCase):
     def test_results_of_a_search(self):
         found = candidates([{'name_match': 3.0, 'phash_distance': None, 'looked_up': {'uuid': 'scenes/7', 'type': 'Scene', 'name': 'x', 'duration': 60, 'performers': None}}], 61)
         self.assertEqual((ids(found), found[0]['difference'], found[0]['suggestion']), (['7'], -1, True))
+
+    def test_studio_of_the_file_name(self):
+        for file, studio in (
+            ("[a] Devil's Film - 2006-08-18 - Title.mp4", 'Devils Film'),
+            ('DigitalPlayground.com.Ella.Hughes/scandalous-scene-1.mp4', 'Digital Playground'),
+            ('evilangel.21.02.03.title.mp4', 'Evil Angel'),
+            ('Ass Factory - Title.mp4', 'The Ass Factory'),
+            ('Alex Blake - ManyVids - Title.mp4', 'Manyvids'),
+        ):
+            self.assertTrue(names_studio(file, studio), file)
+        for file, studio in (('Alex Blake - Title.mp4', 'Alex D'), ('Digital Playground - Title.mp4', 'Digital Playground Episodes'), ('Title of Evil Angel.mp4', 'Evil Angel'), ('a.mp4', None), ('a.mp4', '')):
+            self.assertFalse(names_studio(file, studio), file)
+        self.assertTrue(names_studio('ea.21.02.03.title.mp4', 'Evil Angel', 'EvilAngel'))
+        self.assertFalse(names_studio('Alex.mp4', 'Alex D', 'Alex'))
+        self.assertEqual([found['same_studio'] for found in candidates([scene(1)], None, 'Site - Title.mp4')], [True])
 
     def test_nothing(self):
         self.assertEqual(candidates(None, 5), [])

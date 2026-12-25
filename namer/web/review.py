@@ -3,12 +3,14 @@ What the review page shows: failed movies, each with the scenes it may be, the m
 """
 
 import os
+import re
 import time
 from threading import Lock, Thread
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional
 
 from loguru import logger
 
+from namer.comparison_results import _plain
 from namer.configuration import NamerConfig
 from namer.web.actions import get_failed_files, read_failed_log_file
 
@@ -90,10 +92,37 @@ def _get(item: Any, name: str) -> Any:
     return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
 
 
-def candidates(results: Optional[Iterable[Any]], duration: Optional[int]) -> List[Dict]:
+def names_studio(file: str, studio: Optional[str], parsed: Optional[str] = None) -> bool:
+    """
+    Whether the file names just this studio: as the one namer read from it (parsed, abbreviations are spelled out there), at
+    the beginning of the file or a directory, or between ' - '. A part of its name is not enough: 'Alex' is not 'Alex D'.
+    """
+    wanted = _plain(studio)
+    if not wanted:
+        return False
+    if _plain(parsed) == wanted:
+        return True
+
+    for part in re.split(r'[\\/]', file):
+        part = re.sub(r'^(?:\[[^\]]*\]\s*)+', '', part)
+        if any(_plain(segment) == wanted for segment in part.split(' - ')):
+            return True
+        beginning = ''
+        for word in re.findall(r'[^\W_]+', re.sub(r"['’`]", '', part)):
+            beginning += word
+            if _plain(beginning) == wanted:
+                return True
+            if len(beginning) > len(wanted) + 3:  # 'the' may be missing in one of them
+                break
+    return False
+
+
+def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: str = '', studio: Optional[str] = None) -> List[Dict]:
     """
     The scenes of a log or a search, each once: those with a close phash first, then those with the runtime of the file,
     then by name. The first one is a suggestion if its phash or runtime fits, a similar name alone is none.
+
+    file, studio: the name of the file and the studio namer read from it, to tell the scenes of that studio
     """
     found: List[Dict] = []
     for result in results or []:
@@ -109,6 +138,7 @@ def candidates(results: Optional[Iterable[Any]], duration: Optional[int]) -> Lis
                 'type': getattr(kind, 'value', kind),
                 'name': _get(scene, 'name'),
                 'site': _get(scene, 'site'),
+                'same_studio': names_studio(file, _get(scene, 'site'), studio),
                 'date': _get(scene, 'date'),
                 # the poster is cut out of the background: less to compare with the stills
                 'picture_url': _get(scene, 'background_url') or _get(scene, 'poster_url'),
@@ -191,9 +221,14 @@ def review_page(config: NamerConfig, listing: FailedList, page: int = 1, per_pag
         files = [file for file in files if file['file'] not in gone]
 
 
+def studio_of(file: str, config: NamerConfig) -> Optional[str]:
+    log = read_failed_log_file(file, config)
+    return log.fileinfo.site if log and log.fileinfo else None
+
+
 def _movie(file: Dict, config: NamerConfig) -> Dict:
     log = read_failed_log_file(file['file'], config)
     hashes = log.fileinfo.hashes if log and log.fileinfo else None
     duration = file['duration'] or (hashes.duration if hashes else None)
 
-    return {**file, 'duration': duration, 'candidates': candidates(log.results if log else None, duration)}
+    return {**file, 'duration': duration, 'candidates': candidates(log.results if log else None, duration, file['file'], studio_of(file['file'], config))}

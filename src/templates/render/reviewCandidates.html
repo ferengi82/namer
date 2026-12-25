@@ -1,7 +1,7 @@
 {% if candidates %}
     <div class="review-scenes">
         {% for scene in candidates %}
-            <div class="review-scene card{% if loop.index > 6 %} d-none more{% endif %}">
+            <div class="review-scene card{% if scene['same_studio'] %} same-studio{% endif %}{% if loop.index > 6 %} d-none more{% endif %}"{% if scene['same_studio'] %} title="The studio of the file name"{% endif %}>
                 <button type="button" class="choice" data-choice="scene" data-scene-id="{{ scene['scene_id'] }}" aria-pressed="false">
                     {% if scene['picture_url'] %}
                         <img loading="lazy" referrerpolicy="no-referrer" src="{{ scene['picture_url'] }}" alt="">

@@ -118,6 +118,12 @@ table.loading > tbody > tr:nth-child(n + 11) {
   border: 0; // takes nothing from the width of the picture
   outline: 1px solid var(--bs-border-color);
 
+  // of the studio in the file name
+  &.same-studio {
+    background: var(--bs-primary-bg-subtle);
+    outline-color: var(--bs-primary-border-subtle);
+  }
+
   .choice {
     flex-grow: 1;
     display: flex; // a button centers its content otherwise
