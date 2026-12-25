@@ -332,7 +332,15 @@ class BrowserTest(ReviewCase):
         self.wait(lambda _: self.browser.execute_script("return [...document.querySelectorAll('.review-still img')].slice(0, 3).every(i => i.naturalWidth === 640)"))
         self.assertIsNone(self.browser.execute_script('return window.hacked'))
 
+        # to compare them, those of ThePornDB have the size of the stills
+        for width in (1900, 1300, 420):
+            self.browser.set_window_size(width, 900)
+            sizes = self.browser.execute_script("return ['.review-still', '.review-scene .review-no-picture'].map(s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.width, b.height] })")
+            for still, picture in zip(*sizes):
+                self.assertAlmostEqual(still, picture, delta=1, msg=f'{width}: {sizes}')
+
         one = self.section('one.mp4')
+        self.assertIn('Site · 2020-01-02', one.text)
         self.assertIn('Suggestion', one.find_element(By.CSS_SELECTOR, '.review-scene').text)
         self.assertEqual(len([card for card in one.find_elements(By.CSS_SELECTOR, '.review-scene') if card.is_displayed()]), 6)
         self.click('one.mp4', '.show-more')

@@ -6,7 +6,7 @@
                     {% if scene['picture_url'] %}
                         <img loading="lazy" referrerpolicy="no-referrer" src="{{ scene['picture_url'] }}" alt="">
                     {% else %}
-                        <span class="review-no-picture text-muted">No picture</span>
+                        <span class="review-no-picture text-white-50">No picture</span>
                     {% endif %}
                     <span class="d-block p-2">
                         {% if scene['suggestion'] %}<span class="badge text-bg-success">Suggestion</span>{% endif %}
@@ -19,7 +19,7 @@
                         {% if scene['type'] and scene['type'] != 'Scene' %}<span class="badge text-bg-info">{{ scene['type'] }}</span>{% endif %}
                         <strong class="d-block text-break">{{ scene['name'] or 'No title' }}</strong>
                         <span class="d-block small">{{ scene['performers']|map(attribute='name')|join(', ') or 'Performers unknown' }}</span>
-                        <span class="d-block small text-muted">{{ scene['site'] or 'Site unknown' }} · {{ scene['date'] or 'no date' }} · {{ scene['duration']|seconds_to_format if scene['duration'] else 'runtime unknown' }}</span>
+                        <span class="d-block small text-muted"><strong class="text-body">{{ scene['site'] or 'Site unknown' }}</strong>{{ ' · ' }}{{ scene['date'] or 'no date' }} · {{ scene['duration']|seconds_to_format if scene['duration'] else 'runtime unknown' }}</span>
                     </span>
                 </button>
                 <a class="small px-2 pb-2" href="https://theporndb.net/{{ scene['scene_id'] }}" target="_blank" rel="noreferrer">ThePornDB</a>

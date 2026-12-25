@@ -1,5 +1,5 @@
 {% for movie in movies %}
-    <section class="review-movie card mb-3" data-file="{{ movie['file'] }}" data-size="{{ movie['size'] }}" data-version="{{ movie['version'] or '' }}">
+    <section class="review-movie card mb-3" data-file="{{ movie['file'] }}" data-size="{{ movie['size'] }}" data-version="{{ movie['version'] or '' }}" style="--stills:{{ stills }}">
         <div class="card-body">
             <div class="d-flex align-items-start gap-2">
                 <div class="flex-grow-1">
@@ -15,13 +15,13 @@
                 </button>
             </div>
             {% if stills %}
-                <div class="review-stills my-2">
+                <div class="review-stills mt-2">
                     {% for number in range(stills) %}
                         <div class="review-still placeholder-glow" data-number="{{ number }}"><span class="placeholder w-100 h-100"></span></div>
                     {% endfor %}
                 </div>
             {% endif %}
-            <div class="review-candidates mt-2">
+            <div class="review-candidates mt-4">
                 {% with candidates = movie['candidates'] %}
                     {% include 'render/reviewCandidates.html' %}
                 {% endwith %}
