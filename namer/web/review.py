@@ -15,6 +15,7 @@ from namer.configuration import NamerConfig
 from namer.web.actions import get_failed_files, read_failed_log_file
 
 PAGE_SIZES = (10, 20, 50)
+PERFORMER_PICTURES = 3
 CLOSE_PHASH = 8
 RUNTIME_TOLERANCE = 2
 _FRESH_SECONDS = 10
@@ -117,6 +118,12 @@ def names_studio(file: str, studio: Optional[str], parsed: Optional[str] = None)
     return False
 
 
+def _performer_pictures(performers: List[Any]) -> List[Dict]:
+    """Up to three performers that have a picture, women first: they tell scenes apart whose cover is the one of the movie"""
+    found = [{'name': _get(performer, 'name'), 'url': str(_get(performer, 'image'))} for performer in sorted(performers, key=lambda performer: _get(performer, 'role') != 'Female') if _get(performer, 'image')]
+    return found[:PERFORMER_PICTURES]
+
+
 def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: str = '', studio: Optional[str] = None) -> List[Dict]:
     """
     The scenes of a log or a search, each once: those with a close phash first, then those with the runtime of the file,
@@ -142,6 +149,7 @@ def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: 
                 'date': _get(scene, 'date'),
                 # the poster is cut out of the background: less to compare with the stills
                 'picture_url': _get(scene, 'background_url') or _get(scene, 'poster_url'),
+                'performer_pictures': _performer_pictures(_get(scene, 'performers') or []),
                 'performers': [{'name': _get(performer, 'name'), 'role': _get(performer, 'role')} for performer in _get(scene, 'performers') or [] if _get(performer, 'name')],
                 'duration': runtime,
                 'difference': int(runtime - duration) if runtime and duration else None,

@@ -150,4 +150,20 @@ table.loading > tbody > tr:nth-child(n + 11) {
     object-fit: contain;
     background: $black;
   }
+
+  .review-performers {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    width: 100%;
+    margin-top: 2px;
+
+    img {
+      aspect-ratio: 2 / 3;
+      object-fit: cover;
+      object-position: top;
+      font-size: .7rem; // the name, if the picture is gone
+      color: $white;
+    }
+  }
 }

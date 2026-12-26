@@ -8,6 +8,13 @@
                     {% else %}
                         <span class="review-no-picture text-white-50">No picture</span>
                     {% endif %}
+                    {% if scene['performer_pictures'] %}
+                        <span class="review-performers">
+                            {% for performer in scene['performer_pictures'] %}
+                                <img loading="lazy" referrerpolicy="no-referrer" src="{{ performer['url'] }}" alt="{{ performer['name'] }}" title="{{ performer['name'] }}">
+                            {% endfor %}
+                        </span>
+                    {% endif %}
                     <span class="d-block p-2">
                         {% if scene['suggestion'] %}<span class="badge text-bg-success">Suggestion</span>{% endif %}
                         {% if scene['phash_distance'] is not none %}

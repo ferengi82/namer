@@ -69,6 +69,14 @@ class CandidatesTest(unittest.TestCase):
         found = candidates([{'name_match': 3.0, 'phash_distance': None, 'looked_up': {'uuid': 'scenes/7', 'type': 'Scene', 'name': 'x', 'duration': 60, 'performers': None}}], 61)
         self.assertEqual((ids(found), found[0]['difference'], found[0]['suggestion']), (['7'], -1, True))
 
+    def test_pictures_of_three_performers_women_first(self):
+        result = scene(1)
+        result.looked_up.performers = [Performer('Him', 'Male', 'him.jpg'), Performer('No Picture', 'Female'), Performer('A', 'Female', 'a.jpg'), Performer('B', None, 'b.jpg'), Performer('C', 'Female', 'c.jpg')]
+        found = candidates([result], None)[0]
+        self.assertEqual([picture['name'] for picture in found['performer_pictures']], ['A', 'C', 'Him'])
+        self.assertEqual(len(found['performers']), 5)
+        self.assertEqual(candidates([scene(2)], None)[0]['performer_pictures'], [])
+
     def test_studio_of_the_file_name(self):
         for file, studio in (
             ("[a] Devil's Film - 2006-08-18 - Title.mp4", 'Devils Film'),
