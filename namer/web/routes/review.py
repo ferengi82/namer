@@ -9,7 +9,7 @@ from flask import Blueprint, Response, abort, jsonify, render_template, request,
 from namer.configuration import NamerConfig
 from namer.web.actions import SearchType, get_phash_results, get_search_results
 from namer.web.paths import resolve_failed_file
-from namer.web.review import FailedList, candidates, review_page, studio_of
+from namer.web.review import FailedList, assets_version, candidates, review_page, studio_of
 from namer.web.stills import READY, WAITING, Stills
 
 
@@ -48,6 +48,7 @@ def get_routes(config: NamerConfig, stills: Stills) -> Blueprint:
                 'page': shown.page,
                 'pages': shown.pages,
                 'dropped': shown.dropped,
+                'assets': assets_version(),
             }
         )
 
@@ -68,7 +69,7 @@ def get_routes(config: NamerConfig, stills: Stills) -> Blueprint:
 
         files = res.get('files') or []
         duration = files[0].get('local_duration') if files else None
-        return jsonify({'html': render_template('render/reviewCandidates.html', candidates=candidates(files, duration, file, studio_of(file, config)))})
+        return jsonify({'html': render_template('render/reviewCandidates.html', candidates=candidates(files, duration, file, studio_of(file, config))), 'assets': assets_version()})
 
     @blueprint.route('/v1/stills', methods=['POST'])
     def states() -> Response:

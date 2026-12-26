@@ -15,6 +15,7 @@ import ffmpeg
 from flask import Flask
 from PIL import Image
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.wait import WebDriverWait
 
 from namer.command import write_log_file
@@ -424,6 +425,17 @@ class BrowserTest(ReviewCase):
         self.click('two.mp4', '.play')
         self.wait(lambda _: 'file=two.mp4' in self.browser.find_element(By.ID, 'videoPlayerEl').get_attribute('src'))
         self.browser.find_element(By.ID, 'videoPlayerClose').click()
+
+        # namer was updated meanwhile: the page loads itself again, once, and keeps filter and marks
+        self.browser.execute_script("document.getElementById('review').dataset.assets = 'old'; window.before = true")
+        query = self.browser.find_element(By.ID, 'reviewQuery')
+        query.send_keys('w')
+        self.wait(lambda _: self.browser.execute_script('return !window.before') and len(self.sections()) == 1)
+        self.assertEqual((self.browser.find_element(By.ID, 'reviewQuery').get_attribute('value'), self.count()), ('w', '2'))
+        self.browser.execute_script("document.getElementById('review').dataset.assets = 'old'; window.before = true")
+        self.browser.find_element(By.ID, 'reviewQuery').send_keys(Keys.BACKSPACE)
+        self.wait(lambda _: len(self.sections()) == 4)
+        self.assertTrue(self.browser.execute_script('return window.before'))
 
         # one renamed, one deleted, the others stay
         text = self.submit()

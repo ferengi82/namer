@@ -10,6 +10,7 @@ from flask.wrappers import Response
 from namer.configuration import NamerConfig
 from namer.metadataapi import get_user_info
 from namer.web.actions import get_failed_files, get_queued_files
+from namer.web.review import assets_version
 
 
 def get_routes(config: NamerConfig, command_queue: Queue) -> Blueprint:
@@ -53,7 +54,7 @@ def get_routes(config: NamerConfig, command_queue: Queue) -> Blueprint:
         theme = request.cookies.get('theme', 'auto')
         user = get_user_info(config)
 
-        return render_template('pages/review.html', config=config, theme=theme, user=user)
+        return render_template('pages/review.html', assets=assets_version(), config=config, theme=theme, user=user)
 
     @blueprint.route('/queue')
     def queue() -> str:

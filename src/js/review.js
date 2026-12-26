@@ -23,6 +23,15 @@ function startReview () {
   let opened = false
   let submitting = false
 
+  // Left by the page before this one, if it was loaded again because namer was updated
+  const reloadKey = `namer.review.reload:${path}`
+  const reloaded = readReload()
+  if (reloaded.query !== undefined) {
+    controls.query.val(reloaded.query)
+    page = reloaded.page
+    writeReload({ assets: reloaded.assets })
+  }
+
   const view = read(viewKey) || {}
   for (const name of ['sort', 'per_page', 'show']) {
     if (view[name] && controls[name].find('option').filter((_, option) => option.value === view[name]).length) {
@@ -43,6 +52,36 @@ function startReview () {
       localStorage.setItem(key, JSON.stringify(value))
     } catch { // storage unavailable: kept until the page is left
     }
+  }
+
+  function readReload () {
+    try {
+      return JSON.parse(sessionStorage.getItem(reloadKey)) || {}
+    } catch {
+      return {}
+    }
+  }
+
+  function writeReload (value) {
+    try {
+      sessionStorage.setItem(reloadKey, JSON.stringify(value))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function isOutdated (assets) {
+    return Boolean(assets) && assets !== review[0].dataset.assets
+  }
+
+  // The new HTML needs the new script and style sheet. Once for each update, whatever a proxy in between answers
+  function reload (assets) {
+    if (readReload().assets === assets || !writeReload({ assets, query: controls.query.val(), page })) {
+      return false
+    }
+    window.location.reload()
+    return true
   }
 
   // Another tab may have marked or submitted something: change what is stored now, not what was read once
@@ -96,7 +135,7 @@ function startReview () {
     }
   }
 
-  async function load (toTop = false) {
+  async function load (toTop = false, mayReload = true) {
     const current = ++loading
     clearTimeout(polling)
     marks = read(marksKey) || marks
@@ -113,6 +152,9 @@ function startReview () {
         marks: Object.fromEntries(Object.entries(marks).map(([file, mark]) => [file, { size: mark.size, choice: mark.choice }]))
       })
       if (current !== loading) {
+        return false
+      }
+      if (mayReload && isOutdated(data.assets) && reload(data.assets)) {
         return false
       }
       opened = true
@@ -179,7 +221,11 @@ function startReview () {
     buttons.prop('disabled', true)
     box.html('<div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Searching</span></div>')
     try {
-      box.html((await post('review_search', { file: section[0].dataset.file, ...data })).html)
+      const found = await post('review_search', { file: section[0].dataset.file, ...data })
+      box.html(found.html)
+      if (isOutdated(found.assets)) { // loading it again would lose what was found
+        $('<p class="small text-muted mt-2 mb-0">namer was updated, please load this page again.</p>').appendTo(box)
+      }
     } catch {
       box.html($('<div class="alert alert-danger mb-0 py-2" role="alert"></div>').text('The search failed, the log of namer tells why.'))
     }
@@ -220,7 +266,7 @@ function startReview () {
     if (stopped) {
       messages.push('The connection to namer was lost. What was not submitted yet is still marked.')
     }
-    if (!await load(true)) {
+    if (!await load(true, false)) { // the messages have to stay
       showMarks()
     }
     if (messages.length) {
@@ -297,7 +343,7 @@ function startReview () {
 
   submit.on('click', async function () {
     showError('')
-    if (!await load()) { // drops the marks of files that are gone or were replaced
+    if (!await load(false, false)) { // drops the marks of files that are gone or were replaced
       return
     }
     const chosen = toSubmit()

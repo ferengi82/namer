@@ -5,6 +5,9 @@ What the review page shows: failed movies, each with the scenes it may be, the m
 import os
 import re
 import time
+from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
 from threading import Lock, Thread
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional
 
@@ -22,6 +25,18 @@ CLOSE_PHASH = 8
 RUNTIME_TOLERANCE = 2
 _FRESH_SECONDS = 10
 _OLD_SECONDS = 60
+
+
+@lru_cache(maxsize=1)
+def assets_version() -> str:
+    """
+    Changes with the script and the style sheet: a page left open over an update of namer gets the new HTML, but shows it
+    with the old ones
+    """
+    digest = sha256()
+    for file in sorted((Path(__file__).parent / 'public' / 'assets').glob('bundle.min.*')):
+        digest.update(file.read_bytes())
+    return digest.hexdigest()[:16]
 
 
 class FailedList:

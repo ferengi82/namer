@@ -3,7 +3,7 @@
 {% set active_page = "review" %}
 {% block container %}container-fluid{% endblock %}
 {% block content %}
-    <div id="review" data-allow-delete="{{ 'true' if config.allow_delete_files else 'false' }}">
+    <div id="review" data-assets="{{ assets }}" data-allow-delete="{{ 'true' if config.allow_delete_files else 'false' }}">
         <div class="review-bar row g-2 align-items-center py-2">
             <div class="col-12 col-md">
                 <input id="reviewQuery" type="search" class="form-control" placeholder="Filter by file name" aria-label="Filter by file name">
