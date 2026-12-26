@@ -11,7 +11,7 @@
                     {% if scene['performer_pictures'] %}
                         <span class="review-performers">
                             {% for performer in scene['performer_pictures'] %}
-                                <img loading="lazy" referrerpolicy="no-referrer" src="{{ performer['url'] }}" alt="{{ performer['name'] }}" title="{{ performer['name'] }}">
+                                <img loading="lazy" referrerpolicy="no-referrer"{% if performer['in_file_name'] %} class="in-file-name"{% endif %} src="{{ performer['image'] }}" alt="{{ performer['name'] }}" title="{{ performer['name'] }}">
                             {% endfor %}
                         </span>
                     {% endif %}
@@ -25,7 +25,7 @@
                         {% endif %}
                         {% if scene['type'] and scene['type'] != 'Scene' %}<span class="badge text-bg-info">{{ scene['type'] }}</span>{% endif %}
                         <strong class="d-block text-break">{{ scene['name'] or 'No title' }}</strong>
-                        <span class="d-block small">{{ scene['performers']|map(attribute='name')|join(', ') or 'Performers unknown' }}</span>
+                        <span class="d-block small">{% for performer in scene['performers'] %}{% if performer['in_file_name'] %}<strong class="in-file-name">{{ performer['name'] }}</strong>{% else %}{{ performer['name'] }}{% endif %}{{ '' if loop.last else ', ' }}{% else %}Performers unknown{% endfor %}</span>
                         <span class="d-block small text-muted"><strong class="text-body">{{ scene['site'] or 'Site unknown' }}</strong>{{ ' · ' }}{{ scene['date'] or 'no date' }} · {{ scene['duration']|seconds_to_format if scene['duration'] else 'runtime unknown' }}</span>
                     </span>
                 </button>

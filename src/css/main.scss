@@ -164,7 +164,19 @@ table.loading > tbody > tr:nth-child(n + 11) {
       object-position: top;
       font-size: .7rem; // the name, if the picture is gone
       color: $white;
+
+      &.in-file-name {
+        outline: 3px solid var(--bs-warning);
+        outline-offset: -3px; // on the picture, the tile would cut it off
+      }
     }
+  }
+
+  strong.in-file-name {
+    padding: 0 .25em;
+    border-radius: .2rem;
+    background: var(--bs-warning);
+    color: $black;
   }
 }
 

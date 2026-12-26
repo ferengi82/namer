@@ -10,6 +10,8 @@ from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional
 
 from loguru import logger
 
+from unidecode import unidecode
+
 from namer.comparison_results import _plain
 from namer.configuration import NamerConfig
 from namer.web.actions import get_failed_files, read_failed_log_file
@@ -118,10 +120,54 @@ def names_studio(file: str, studio: Optional[str], parsed: Optional[str] = None)
     return False
 
 
-def _performer_pictures(performers: List[Any]) -> List[Dict]:
-    """Up to three performers that have a picture, women first: they tell scenes apart whose cover is the one of the movie"""
-    found = [{'name': _get(performer, 'name'), 'url': str(_get(performer, 'image'))} for performer in sorted(performers, key=lambda performer: _get(performer, 'role') != 'Female') if _get(performer, 'image')]
-    return found[:PERFORMER_PICTURES]
+def _words(text: Optional[str]) -> List[str]:
+    return re.findall(r'[^\W_]+', re.sub(r"['’`]", '', unidecode(text or '')).lower())
+
+
+def names_performer(file: str, *names: Optional[str]) -> List[str]:
+    """
+    The words of the longest of these names of a performer that is in the name of the file, none if none is. Whole words: 'Ann' is not in 'Joanna' or
+    'Anna'. ThePornDB tells namesakes apart by a number or a word in brackets, 'Judy 40508': no file has that.
+    """
+    words = _words(file)
+    found: List[str] = []
+    for name in names:
+        wanted = _words(re.sub(r'\s*\([^)]*\)\s*$|\s+\d{3,}\s*$', '', name or ''))
+        if len(''.join(wanted)) < 3 or len(wanted) <= len(found):
+            continue
+        # or in one: 'EllaHughes'
+        if (len(wanted) > 1 and ''.join(wanted) in words) or any(words[start : start + len(wanted)] == wanted for start in range(len(words) - len(wanted) + 1)):
+            found = wanted
+    return found
+
+
+def _drop_parts_of_names(scenes: List[Dict]):
+    """'Alexa' is no performer of 'Alexa Tomas - Title', if one of the scenes has an Alexa Tomas"""
+    performers = [performer for scene in scenes for performer in scene['performers']]
+    whole = {tuple(performer['in_file_name']) for performer in performers}
+    for performer in performers:
+        performer['in_file_name'] = bool(performer['in_file_name']) and not any(set(performer['in_file_name']) < set(name) for name in whole)
+
+
+def _performers(performers: List[Any], file: str) -> List[Dict]:
+    return [
+        {
+            'name': _get(performer, 'name'),
+            'role': _get(performer, 'role'),
+            'image': str(_get(performer, 'image') or ''),
+            'in_file_name': names_performer(file, _get(performer, 'name'), _get(performer, 'alias')),
+        }
+        for performer in performers
+        if _get(performer, 'name')
+    ]
+
+
+def _with_pictures(performers: List[Dict]) -> List[Dict]:
+    """
+    Up to three performers that have a picture, those in the name of the file first, then women: they tell scenes apart
+    whose cover is the one of the movie
+    """
+    return sorted((performer for performer in performers if performer['image']), key=lambda performer: (not performer['in_file_name'], performer['role'] != 'Female'))[:PERFORMER_PICTURES]
 
 
 def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: str = '', studio: Optional[str] = None) -> List[Dict]:
@@ -149,8 +195,7 @@ def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: 
                 'date': _get(scene, 'date'),
                 # the poster is cut out of the background: less to compare with the stills
                 'picture_url': _get(scene, 'background_url') or _get(scene, 'poster_url'),
-                'performer_pictures': _performer_pictures(_get(scene, 'performers') or []),
-                'performers': [{'name': _get(performer, 'name'), 'role': _get(performer, 'role')} for performer in _get(scene, 'performers') or [] if _get(performer, 'name')],
+                'performers': _performers(_get(scene, 'performers') or [], file),
                 'duration': runtime,
                 'difference': int(runtime - duration) if runtime and duration else None,
                 'phash_distance': int(distance) if distance is not None else None,
@@ -158,6 +203,10 @@ def candidates(results: Optional[Iterable[Any]], duration: Optional[int], file: 
                 'suggestion': False,
             }
         )
+
+    _drop_parts_of_names(found)
+    for scene in found:
+        scene['performer_pictures'] = _with_pictures(scene['performers'])
 
     found.sort(key=_rank)
     distinct = list({candidate['scene_id']: candidate for candidate in reversed(found)}.values())[::-1]

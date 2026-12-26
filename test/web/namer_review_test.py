@@ -22,7 +22,7 @@ from namer.comparison_results import ComparisonResult, ComparisonResults, Looked
 from namer.fileinfo import FileInfo
 from namer.web import review as review_module
 from namer.web import stills as stills_module
-from namer.web.review import FailedList, candidates, names_studio, review_page
+from namer.web.review import FailedList, candidates, names_performer, names_studio, review_page
 from namer.web.server import NamerWebServer
 from namer.web.stills import MISSING, READY, WAITING, Stills
 from test.utils import Wait, sample_config
@@ -76,6 +76,37 @@ class CandidatesTest(unittest.TestCase):
         self.assertEqual([picture['name'] for picture in found['performer_pictures']], ['A', 'C', 'Him'])
         self.assertEqual(len(found['performers']), 5)
         self.assertEqual(candidates([scene(2)], None)[0]['performer_pictures'], [])
+
+    def test_performers_of_the_file_name(self):
+        for file, names in (
+            ("Studio - 2013-07-31 - My Gang Bang #05 Kiki D'Aire.mp4", ["Kiki D'Aire"]),
+            ('DigitalPlayground.com.Ella.Hughes/scandalous-scene-1.mp4', ['Ella Hughes']),
+            ('ellahughes_01.mp4', ['Ella Hughes']),
+            ('Teaching Judy.mp4', ['Judy 40508']),
+            ('Studio - Zoe Doll.mp4', ['Zoë Doll (US)']),
+            ('Studio - Old Name.mp4', ['New Name', 'Old Name']),
+        ):
+            self.assertTrue(names_performer(file, *names), (file, names))
+        for file, names in (('Joanna Anna.mp4', ['Ann']), ('Ella Smith and Kate Hughes.mp4', ['Ella Hughes']), ('Movie 40508.mp4', ['Judy 40508']), ('a b.mp4', ['A', None, '', '🙂'])):
+            self.assertFalse(names_performer(file, *names), (file, names))
+
+    def test_a_first_name_is_not_the_performer_with_the_whole_name(self):
+        first, second = scene(1), scene(2)
+        first.looked_up.performers = [Performer('Alexa Tomas', 'Female')]
+        second.looked_up.performers = [Performer('Alexa', 'Female'), Performer('Giselle', 'Female', alias='Alexa'), Performer('Kate', 'Female')]
+
+        def named(file, *results):
+            return [performer['name'] for candidate in candidates(results, None, file) for performer in candidate['performers'] if performer['in_file_name']]
+
+        self.assertEqual(named('Alexa.Tomas.and.Kate.mp4', first, second), ['Alexa Tomas', 'Kate'])
+        self.assertEqual(named('Alexa.mp4', first, second), ['Alexa', 'Giselle'])
+
+    def test_performers_of_the_file_name_come_first(self):
+        result = scene(1)
+        result.looked_up.performers = [Performer(name, 'Female', f'{name}.jpg') for name in ('Amy Aa', 'Bea Bb', 'Cat Cc')] + [Performer('Dan Dd', 'Male', 'dan.jpg')]
+        found = candidates([result], None, 'Studio - Title Dan Dd.mp4')[0]
+        self.assertEqual([(picture['name'], picture['in_file_name']) for picture in found['performer_pictures']], [('Dan Dd', True), ('Amy Aa', False), ('Bea Bb', False)])
+        self.assertEqual([performer['name'] for performer in found['performers']], ['Amy Aa', 'Bea Bb', 'Cat Cc', 'Dan Dd'])
 
     def test_studio_of_the_file_name(self):
         for file, studio in (
