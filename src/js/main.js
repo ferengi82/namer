@@ -16,6 +16,7 @@ import { escape } from 'lodash'
 import { Helpers } from './helpers'
 import './themes'
 import './review'
+import './log'
 
 window.jQuery = $
 

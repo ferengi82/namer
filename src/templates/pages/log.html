@@ -1,0 +1,26 @@
+{% extends "partials/base.html" %}
+{% block title %}Log{% endblock %}
+{% set active_page = "log" %}
+{% block container %}container-fluid{% endblock %}
+{% block content %}
+    <div id="log">
+        <div class="row g-2 align-items-center mb-2">
+            <div class="col-12 col-md">
+                <input id="logQuery" type="search" class="form-control" placeholder="Filter by text" aria-label="Filter by text">
+            </div>
+            <div class="col-auto">
+                <select id="logLevel" class="form-select" aria-label="Level">
+                    <option value="0">All messages</option>
+                    <option value="25">Success and problems</option>
+                    <option value="30">Warnings and errors</option>
+                    <option value="40">Errors</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button id="logFollow" type="button" class="btn btn-primary" aria-pressed="true">Pause</button>
+            </div>
+        </div>
+        <div id="logState" class="small text-muted mb-1" role="status">Loading</div>
+        <div id="logEntries" tabindex="0" aria-label="Log"></div>
+    </div>
+{% endblock %}

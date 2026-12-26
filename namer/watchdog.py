@@ -35,6 +35,7 @@ from namer.name_formatter import PartialFormatter
 from namer.namer import process_file
 from namer.unfinished import PART_SUFFIX, forget, keep_journal
 from namer.web.actions import warm_up_failed_files
+from namer.web.logs import recent_log
 from namer.web.server import NamerWebServer
 
 
@@ -886,6 +887,9 @@ def create_watcher(namer_watchdog_config: NamerConfig) -> MovieWatcher:
 def main(config: NamerConfig):
     level = 'DEBUG' if config.debug else 'INFO'
     logger.add(sys.stdout, format=config.console_format, level=level, diagnose=config.diagnose_errors)
+    if config.web:
+        # never with the values of the variables: the token may be among them
+        logger.add(recent_log.write, format='{message}', level=level, diagnose=False)
 
     # read first: the next line may move files already
     left_over = keep_journal(config.database_path / 'namer_unfinished.json' if config.database_path else None)

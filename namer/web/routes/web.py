@@ -66,6 +66,16 @@ def get_routes(config: NamerConfig, command_queue: Queue) -> Blueprint:
 
         return render_template('pages/queue.html', data=data, config=config, theme=theme, user=user)
 
+    @blueprint.route('/log')
+    def log() -> str:
+        """
+        Displays the latest messages of the log and those that come.
+        """
+        theme = request.cookies.get('theme', 'auto')
+        user = get_user_info(config)
+
+        return render_template('pages/log.html', config=config, theme=theme, user=user)
+
     @blueprint.route('/settings')
     def settings() -> str:
         """

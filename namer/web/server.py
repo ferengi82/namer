@@ -23,7 +23,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from namer.configuration import NamerConfig
 from namer.configuration_utils import from_str_list_lower
 from namer.videophash import ImageHash
-from namer.web.routes import api, review, stream, web
+from namer.web.routes import api, log, review, stream, web
 from namer.web.stills import Stills
 
 
@@ -197,6 +197,7 @@ class NamerWebServer(GenericWebServer):
             api.get_routes(self.__namer_config, self.__command_queue),
             stream.get_routes(self.__namer_config),
             review.get_routes(self.__namer_config, self.__stills),
+            log.get_routes(),
         ]
 
         super().__init__(self.__namer_config.host, self.__namer_config.port, webroot, blueprints)

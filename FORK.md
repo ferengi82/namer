@@ -307,6 +307,8 @@ Based on upstream **1.19.21** (merged 2026-12-06). Images: `ghcr.io/ferengi82/na
   the browser and dropped when the file is gone or replaced. The stills are taken when a page is opened, two movies at
   once, and kept in `database_path`/stills until the movie is gone. The list of the files is kept for a minute: reading
   it takes 5 s for 6,000 movies.
+- **Log page** (`/log`): the latest 5,000 messages, new ones every two seconds, with a filter by text and level. They are
+  kept in memory only, so the page begins with the start of namer.
 - **Instance name:** with the environment variable `NAMER_INSTANCE_NAME` set (e.g. to the container name), it is
   shown at the right end of the navigation bar and in the page title, to tell several instances apart.
 - **Stash** (`[stash]`): every finished movie is added to a Stash server and filled with title, studio, performers, tags
